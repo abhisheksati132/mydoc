@@ -707,10 +707,12 @@ private fun FreeCornersCropperCanvas(
                                 val warped = withContext(Dispatchers.Default) {
                                     FreeCrop.crop(bitmap, pointsInBitmap)
                                 }
+                                onWorkingChanged(false)
                                 onDelivered(warped)
                                 onCropped(warped)
-                            } finally {
+                            } catch (t: Throwable) {
                                 onWorkingChanged(false)
+                                throw t
                             }
                         }
                     }

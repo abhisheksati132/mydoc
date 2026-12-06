@@ -111,10 +111,23 @@ class DocumentFormatsTest {
 
     @Test
     fun mimeTypesCoverTheOfficeContainersTheManifestClaims() {
-        for (ext in listOf("docx", "xlsx", "pptx", "xls", "odt", "csv", "rtf")) {
+        for (ext in listOf("docx", "xlsx", "pptx", "xls", "odt", "csv", "rtf", "html", "htm", "log", "txt", "md")) {
             assertNotNull(ext, DocumentFormats.mimeTypesFor(ext).firstOrNull())
         }
         assertNull(DocumentFormats.mimeTypesFor("unknownext").firstOrNull())
+    }
+
+    @Test
+    fun htmlHtmAndLogRouteToTextViewerAndCategory() {
+        for (ext in listOf("html", "htm", "log")) {
+            assertEquals(ext, DocumentFamily.TEXT, DocumentFormats.familyOf(ext))
+            assertEquals(ext, ViewerKind.TEXT_VIEWER, DocumentFormats.viewerFor(ext))
+            assertEquals(ext, DocumentCategory.TEXT, DocumentFormats.categoryOf(ext))
+            assertTrue(ext, DocumentFormats.isSupported(ext))
+        }
+        assertTrue(DocumentFormats.mimeTypesFor("html").contains("text/html"))
+        assertTrue(DocumentFormats.mimeTypesFor("htm").contains("text/html"))
+        assertTrue(DocumentFormats.mimeTypesFor("log").contains("text/plain"))
     }
 
     private fun assertFalse(condition: Boolean) = org.junit.Assert.assertFalse(condition)

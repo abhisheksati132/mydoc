@@ -106,10 +106,10 @@ fun AudioPlayerScreen(
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var isLooping by remember { mutableStateOf(false) }
 
-    val mediaPlayer = remember(item.uri) { MediaPlayer() }
+    var prepareRetryTrigger by remember(item.uri) { mutableIntStateOf(0) }
+    val mediaPlayer = remember(item.uri, prepareRetryTrigger) { MediaPlayer() }
     var ready by remember(item.uri) { mutableStateOf(false) }
     var hasError by remember(item.uri) { mutableStateOf(false) }
-    var prepareRetryTrigger by remember(item.uri) { mutableIntStateOf(0) }
     val app = context.applicationContext as? MyDocApp
     // Writes are checkpoints, not every frame; see PlaybackCheckpoints for the rule and what it costs.
     val checkpoints = remember(item.uri, app) {

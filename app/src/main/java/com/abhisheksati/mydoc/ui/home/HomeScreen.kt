@@ -71,6 +71,7 @@ import com.abhisheksati.mydoc.designsystem.components.BottomNavBar
 import dev.chrisbanes.haze.hazeSource
 import com.abhisheksati.mydoc.designsystem.components.GlassMotionState
 import com.abhisheksati.mydoc.designsystem.components.TrackGlassMotion
+import com.abhisheksati.mydoc.designsystem.components.rememberGlassMotion
 import com.abhisheksati.mydoc.designsystem.tokens.AppRadius
 import com.abhisheksati.mydoc.designsystem.tokens.AppTheme
 import com.abhisheksati.mydoc.domain.model.DocumentFile
@@ -152,8 +153,14 @@ fun HomeScreen(
     val toolsHazeState = remember { dev.chrisbanes.haze.HazeState() }
     var launchToolPicker by rememberSaveable { mutableStateOf(false) }
     val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val homeGlassMotion = rememberGlassMotion(homeListState)
     val libraryGlassMotion = remember { GlassMotionState() }
     val toolsGlassMotion = remember { GlassMotionState() }
+    val activeGlassMotion = when (currentTab) {
+        HomeTab.HOME -> homeGlassMotion
+        HomeTab.LIBRARY -> libraryGlassMotion
+        HomeTab.TOOLS -> toolsGlassMotion
+    }
 
     val tabs = remember { listOf(HomeTab.HOME, HomeTab.LIBRARY, HomeTab.TOOLS) }
     val reducedMotion = LocalReducedMotion.current
@@ -210,7 +217,7 @@ fun HomeScreen(
                 state = pagerState,
                 beyondViewportPageCount = 0,
                 userScrollEnabled = isPagerScrollEnabled,
-                modifier = Modifier.fillMaxSize().hazeSource(homeHazeState)
+                modifier = Modifier.fillMaxSize().hazeSource(homeHazeState).background(colors.background)
             ) { page ->
                 val tab = tabs[page]
                 tabStateHolder.SaveableStateProvider(tab.name) {
@@ -488,7 +495,8 @@ fun HomeScreen(
             if (currentTab != HomeTab.LIBRARY || !libraryPageVisible) BottomNavBar(
                 currentTab = currentTab,
                 onTabSelected = viewModel::selectTab,
-                hazeState = homeHazeState
+                hazeState = homeHazeState,
+                motion = activeGlassMotion
             )
         }
     }

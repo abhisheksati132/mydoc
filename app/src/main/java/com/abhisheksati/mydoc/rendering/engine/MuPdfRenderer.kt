@@ -240,7 +240,7 @@ class MuPdfRenderer(
                     ReadingMode.NORMAL -> baseBitmap
                 }
 
-                tileCache.put(pageIndex, scale, mode, finalBitmap)
+                tileCache.put(pageIndex, effectiveScale, mode, finalBitmap)
                 finalBitmap
             } catch (_: Throwable) {
                 baseBitmap?.recycle()

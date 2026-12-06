@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.abhisheksati.mydoc.data.local.entity.TrashEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -25,6 +26,11 @@ interface TrashDao {
 
     @Query("DELETE FROM trash_items WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
+
+    @Transaction
+    suspend fun deleteByIdsChunked(ids: List<Long>) {
+        ids.chunked(500).forEach { deleteByIds(it) }
+    }
 
     @Query("DELETE FROM trash_items")
     suspend fun clearAll()

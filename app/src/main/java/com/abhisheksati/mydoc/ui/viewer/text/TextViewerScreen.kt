@@ -1,5 +1,10 @@
 package com.abhisheksati.mydoc.ui.viewer.text
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
+import com.abhisheksati.mydoc.R
 import com.abhisheksati.mydoc.designsystem.components.AppProgressIndicator
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.net.Uri
@@ -158,6 +163,43 @@ private fun buildInlineSpan(
     appendPlain(raw.length)
 }
 
+private fun buildHtmlSpan(
+    spans: List<HtmlSpan>,
+    query: String,
+    base: SpanStyle,
+    mono: FontFamily,
+    highlight: SpanStyle
+): AnnotatedString = buildAnnotatedString {
+    val trimmedQuery = query.trim()
+    for (span in spans) {
+        val style = base.copy(
+            fontFamily = if (span.code) mono else base.fontFamily,
+            fontWeight = if (span.bold) FontWeight.Bold else base.fontWeight,
+            fontStyle = if (span.italic) androidx.compose.ui.text.font.FontStyle.Italic else base.fontStyle,
+            textDecoration = if (span.strike) TextDecoration.LineThrough else base.textDecoration
+        )
+        val raw = span.text
+        if (trimmedQuery.isEmpty()) {
+            withStyle(style) { append(raw) }
+        } else {
+            var from = 0
+            while (from < raw.length) {
+                val hit = raw.indexOf(trimmedQuery, from, ignoreCase = true)
+                if (hit == -1) {
+                    withStyle(style) { append(raw.substring(from)) }
+                    break
+                }
+                if (hit > from) withStyle(style) { append(raw.substring(from, hit)) }
+                val end = minOf(hit + trimmedQuery.length, raw.length)
+                withStyle(style.copy(background = highlight.background, color = highlight.color)) {
+                    append(raw.substring(hit, end))
+                }
+                from = end
+            }
+        }
+    }
+}
+
 /**
  * Modern plain text and source code viewer wrapped in unified ViewerScaffold.
  * Features line numbering, monospace formatting, in-line search highlighting, TTS read aloud, and smart resume.
@@ -236,24 +278,26 @@ fun TextViewerScreen(
     // composition subscribes the whole viewer to every frame. Derive the index once.
     val visibleLineIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
 
-    // Smart Resume: Restore last read position on open
+    var resumeReady by remember(document.uri) { mutableStateOf(false) }
+
+    // Smart Resume: Restore last read position on open before persistence begins
     LaunchedEffect(document.uri, lines.isNotEmpty()) {
+        resumeReady = false
         if (lines.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
+            val targetIndex = withContext(Dispatchers.IO) {
                 val saved = app?.documentRepository?.getViewState(document.uri)
-                val targetIndex = saved?.lastPage?.coerceIn(0, lines.size - 1) ?: 0
-                if (targetIndex > 0) {
-                    withContext(Dispatchers.Main) {
-                        listState.scrollToItem(targetIndex)
-                    }
-                }
+                saved?.lastPage?.coerceIn(0, lines.size - 1) ?: 0
             }
+            if (targetIndex > 0) {
+                listState.scrollToItem(targetIndex)
+            }
+            resumeReady = true
         }
     }
 
     // Smart Resume: Persist reading progress on scroll
-    LaunchedEffect(document.uri, lines.isNotEmpty()) {
-        if (lines.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(document.uri, resumeReady) {
+        if (!resumeReady || lines.isEmpty()) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect { index ->
@@ -285,33 +329,72 @@ fun TextViewerScreen(
         }
     }
 
-    val matchingLineIndices = remember(searchQuery, lines) {
-        TextViewerModel.matchingLines(lines, searchQuery)
+    val ext = document.extension.lowercase(java.util.Locale.ROOT)
+    val isMarkdown = ext == "md" || document.mimeType.contains("markdown", ignoreCase = true)
+    val isHtml = ext == "html" || ext == "htm" || document.mimeType.contains("html", ignoreCase = true)
+    var showRawSource by rememberSaveable(document.uri) { mutableStateOf(false) }
+    val renderMarkdown = isMarkdown && !showRawSource
+    val renderHtml = isHtml && !showRawSource
+
+    var markdownNodes by remember(document.uri) { mutableStateOf<List<MdNode>>(emptyList()) }
+    var htmlNodes by remember(document.uri) { mutableStateOf<List<HtmlNode>>(emptyList()) }
+    LaunchedEffect(lines, isMarkdown, isHtml) {
+        if (lines.isEmpty()) {
+            markdownNodes = emptyList()
+            htmlNodes = emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                if (isMarkdown) markdownNodes = lines.mapIndexedNotNull { index, raw -> parseMarkdownLine(raw, index) }
+                else markdownNodes = emptyList()
+                if (isHtml) htmlNodes = HtmlTextParser.parse(lines)
+                else htmlNodes = emptyList()
+            }
+        }
+    }
+
+    var matchingLineIndices by remember(document.uri) { mutableStateOf<List<Int>>(emptyList()) }
+    LaunchedEffect(searchQuery, lines, renderHtml, htmlNodes) {
+        val q = searchQuery
+        matchingLineIndices = if (q.isBlank()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                if (renderHtml) {
+                    htmlNodes.mapIndexedNotNull { index, node ->
+                        if (node.plainText.contains(q, ignoreCase = true)) index else null
+                    }
+                } else {
+                    TextViewerModel.matchingLines(lines, q)
+                }
+            }
+        }
     }
     // The match the overlay is on: its line is tinted so "3 of 7" has something next to it.
     val activeMatchLine = if (searchQuery.isBlank()) null
     else matchingLineIndices.getOrNull(currentMatchIndex.coerceIn(0, (matchingLineIndices.size - 1).coerceAtLeast(0)))
 
-    val isMarkdown = document.displayName.lowercase().endsWith(".md") ||
-        document.mimeType.contains("markdown")
-    val markdownNodes = remember(lines) {
-        if (!isMarkdown) emptyList()
-        else lines.mapIndexedNotNull { index, raw -> parseMarkdownLine(raw, index) }
-    }
     // Markdown drops blank lines, so a line number is not a list position. Search and the page
     // document selection works in line space; the LazyColumn works in node space.
-    val itemIndexForLine = remember(markdownNodes, isMarkdown) {
-        if (!isMarkdown) emptyMap()
+    val itemIndexForLine = remember(markdownNodes, renderMarkdown) {
+        if (!renderMarkdown) emptyMap()
         else markdownNodes.mapIndexed { position, node -> node.originalIndex to position }.toMap()
     }
-    fun itemIndexFor(lineIndex: Int): Int =
-        if (isMarkdown) itemIndexForLine[lineIndex] ?: 0 else lineIndex
-    val itemCount = if (isMarkdown) markdownNodes.size else lines.size
+    fun itemIndexFor(matchValue: Int): Int = when {
+        renderMarkdown -> itemIndexForLine[matchValue] ?: 0
+        else -> matchValue
+    }
+    val itemCount = when {
+        renderMarkdown -> markdownNodes.size
+        renderHtml -> htmlNodes.size
+        else -> lines.size
+    }
 
     // The read-aloud string is a second full copy of the document, so it is built only while the
     // reader has the speak bar open.
-    val ttsText = remember(lines, isTtsVisible) {
-        if (isTtsVisible) lines.joinToString("\n") else ""
+    val ttsText = remember(lines, htmlNodes, renderHtml, isTtsVisible) {
+        if (!isTtsVisible) ""
+        else if (renderHtml && htmlNodes.isNotEmpty()) htmlNodes.mapNotNull { it.plainText.takeIf(String::isNotBlank) }.joinToString("\n")
+        else lines.joinToString("\n")
     }
 
     val coroutineScope = rememberCoroutineScope()
@@ -352,6 +435,10 @@ fun TextViewerScreen(
         onShareClick = onShareClick,
         onSearchClick = { isSearchOpen = true },
         onTtsClick = { isTtsVisible = true },
+        onReflowClick = if (isHtml || isMarkdown) ({ showRawSource = !showRawSource }) else null,
+        reflowLabel = if (isHtml || isMarkdown) {
+            stringResource(if (showRawSource) R.string.viewer_view_formatted else R.string.viewer_view_source)
+        } else null,
         readingPrefs = readingPrefs,
         onPagesClick = if (itemCount > 1) { { showPageJump = true } } else null,
         searchOverlay = {
@@ -385,7 +472,7 @@ fun TextViewerScreen(
         ttsBar = {
             DocumentTtsBar(
                 ttsManager = ttsManager,
-                documentText = remember(lines) { lines.joinToString("\n") },
+                documentText = ttsText,
                 isVisible = isTtsVisible,
                 onClose = { isTtsVisible = false },
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -449,7 +536,7 @@ fun TextViewerScreen(
                         .then(if (!isTruncated) Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = com.abhisheksati.mydoc.ui.viewer.controls.ViewerChrome.topBarHeight) else Modifier)
                         .padding(bottom = com.abhisheksati.mydoc.ui.viewer.controls.ViewerChrome.bottomBarHeight)
                 ) {
-                if (isMarkdown) {
+                if (renderMarkdown) {
                     val scale = readingPrefs.fontScale
                     fun styled(raw: String, size: Float, weight: FontWeight = FontWeight.Normal): Pair<AnnotatedString, TextUnit> =
                         buildInlineSpan(
@@ -530,6 +617,114 @@ fun TextViewerScreen(
                                 }
                             }
                             is MdNode.Rule -> Box(
+                                modifier = Modifier
+                                    .padding(vertical = 18.dp)
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(colors.divider)
+                            )
+                        }
+                    }
+                } else if (renderHtml) {
+                    val scale = readingPrefs.fontScale
+                    fun styledHtml(spans: List<HtmlSpan>, size: Float, weight: FontWeight = FontWeight.Normal): Pair<AnnotatedString, TextUnit> =
+                        buildHtmlSpan(
+                            spans = spans,
+                            query = searchQuery,
+                            base = SpanStyle(
+                                color = textColor,
+                                fontSize = (size * scale).sp,
+                                fontWeight = weight,
+                            ),
+                            mono = FontFamily.Monospace,
+                            highlight = SpanStyle(background = DocumentCanvasColors.searchHighlight, color = textColor),
+                        ) to (size * 1.6f * scale).sp
+                    itemsIndexed(htmlNodes) { nodeIndex, node ->
+                        val hitBg = if (nodeIndex == activeMatchLine) DocumentCanvasColors.activeHighlight.copy(alpha = 0.25f) else Color.Transparent
+                        when (node) {
+                            is HtmlNode.Heading -> {
+                                val size = when (node.level) {
+                                    1 -> 28
+                                    2 -> 23
+                                    3 -> 20
+                                    else -> 17
+                                }
+                                val (text, lineHeight) = styledHtml(node.spans, size.toFloat(), FontWeight.Bold)
+                                Column(modifier = Modifier.fillMaxWidth().background(hitBg).padding(top = if (node.level <= 2) 20.dp else 12.dp, bottom = 8.dp)) {
+                                    Text(text = text, lineHeight = lineHeight)
+                                    if (node.level == 1) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 6.dp)
+                                                .width(44.dp)
+                                                .height(3.dp)
+                                                .background(colors.accent)
+                                        )
+                                    }
+                                }
+                            }
+                            is HtmlNode.Paragraph -> {
+                                val (text, lineHeight) = styledHtml(node.spans, 16f)
+                                Text(
+                                    text = text,
+                                    lineHeight = lineHeight,
+                                    modifier = Modifier.fillMaxWidth().background(hitBg).padding(bottom = 14.dp),
+                                )
+                            }
+                            is HtmlNode.ListItem -> {
+                                val (text, lineHeight) = styledHtml(node.spans, 16f)
+                                Row(modifier = Modifier.fillMaxWidth().background(hitBg).padding(bottom = 6.dp)) {
+                                    Text(
+                                        text = node.marker,
+                                        color = colors.accent,
+                                        fontSize = (16 * scale).sp,
+                                        fontWeight = if (node.ordered) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier.width(if (node.ordered) 30.dp else 22.dp),
+                                    )
+                                    Text(
+                                        text = text,
+                                        lineHeight = lineHeight,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            is HtmlNode.BlockQuote -> {
+                                val (text, lineHeight) = styledHtml(node.spans, 16f)
+                                Row(modifier = Modifier.fillMaxWidth().background(hitBg).padding(bottom = 14.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 12.dp, top = 4.dp)
+                                            .width(3.dp)
+                                            .height(22.dp)
+                                            .background(colors.accent.copy(alpha = 0.6f))
+                                    )
+                                    Text(
+                                        text = text,
+                                        color = secondaryTextColor,
+                                        lineHeight = lineHeight,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            is HtmlNode.Preformatted -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 14.dp)
+                                        .background(colors.surfaceMuted, MaterialTheme.shapes.small)
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = node.text,
+                                        color = textColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = (13.5f * scale).sp,
+                                        lineHeight = (20 * scale).sp
+                                    )
+                                }
+                            }
+                            is HtmlNode.Rule -> Box(
                                 modifier = Modifier
                                     .padding(vertical = 18.dp)
                                     .fillMaxWidth()

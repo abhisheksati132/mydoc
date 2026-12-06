@@ -35,6 +35,7 @@ class AndroidPdfRenderer(
     private val lock = ReentrantLock()
     private var pfd: ParcelFileDescriptor? = null
     private var pdfRenderer: PdfRenderer? = null
+    @Volatile private var closed = false
 
     init {
         lock.withLock {
@@ -44,6 +45,9 @@ class AndroidPdfRenderer(
                     pdfRenderer = PdfRenderer(it)
                 }
             } catch (_: Throwable) {
+                try { pfd?.close() } catch (_: Throwable) {}
+                pfd = null
+                pdfRenderer = null
             }
         }
     }
@@ -56,6 +60,7 @@ class AndroidPdfRenderer(
     private var pdfBoxDocument: PDDocument? = null
 
     private fun pdfBoxDocument(): PDDocument? {
+        if (closed) return null
         pdfBoxDocument?.let { return it }
         if (context != null) {
             PdfBoxHelper.ensureInitialized(context)
@@ -270,7 +275,7 @@ class AndroidPdfRenderer(
     }
 
     override fun search(query: String, isCancelled: () -> Boolean): List<SearchMatch> {
-        if (query.isBlank()) return emptyList()
+        if (query.isBlank() || closed) return emptyList()
         val total = pageCount
         val results = mutableListOf<SearchMatch>()
         for (p in 0 until total) {
@@ -342,6 +347,7 @@ class AndroidPdfRenderer(
 
     override fun close() {
         lock.withLock {
+            closed = true
             pageSizeCache.clear()
             tileCache.recycleAll()
             try {

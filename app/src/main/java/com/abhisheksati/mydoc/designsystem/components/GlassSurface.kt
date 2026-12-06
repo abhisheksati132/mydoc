@@ -131,16 +131,23 @@ fun GlassSurface(
     val colors = AppTheme.colors
 
     val glassActive = shouldUseLiveGlass(mode, LocalGlassEnvironment.current)
+    val isDark = AppTheme.isDark
 
     val actualBackground = backgroundColor ?: colors.surface
-    val actualTint = tint ?: colors.glassTint.copy(alpha = glassTintAlpha(AppTheme.isDark, appearance, material))
+    val densityStep = if (LocalReducedMotion.current || motion == null) 0f else {
+        remember(motion) {
+            derivedStateOf { (motion.progress.coerceIn(0f, 1f) * 5).toInt() / 5f }
+        }.value
+    }
+    val tintAlpha = (glassTintAlpha(isDark, appearance, material) + densityStep * 0.04f).coerceAtMost(1f)
+    val actualTint = tint ?: colors.glassTint.copy(alpha = tintAlpha)
     val actualRimTop = rimTop ?: colors.glassRimTop
     val actualRimBottom = rimBottom ?: colors.glassRimBottom
     val actualInnerShadow = innerShadowColor ?: colors.glassInnerShadow
 
     // Specular rim. The rule lives in glassRimBrush so sheets, dialogs and menus cannot drift
     // from surfaces: even hairline on dark and AMOLED, directional glass on ivory.
-    val rimBrush: Brush = glassRimBrush(colors, AppTheme.isDark, actualRimTop, actualRimBottom)
+    val rimBrush: Brush = glassRimBrush(colors, isDark, actualRimTop, actualRimBottom)
 
     val specularAndInnerShadow = Modifier.drawWithCache {
         val innerShadowHeight = 8.dp.toPx()
@@ -195,27 +202,19 @@ fun GlassSurface(
         !glassActive || hazeState == null ->
             baseModifier.background(color = actualBackground, shape = shape).then(specularAndInnerShadow)
         shape is RoundedCornerShape && Build.VERSION.SDK_INT >= 33 -> {
-            val isDark = AppTheme.isDark
             // Tint changes over a handful of steps instead of rebuilding the optical style
             // on every scroll pixel. Reduced motion uses the resting material.
-            val densityStep = if (LocalReducedMotion.current || motion == null) 0f else {
-                remember(motion) {
-                    derivedStateOf { (motion.progress.coerceIn(0f, 1f) * 5).toInt() / 5f }
-                }.value
-            }
-            val opticalTint = tint ?: actualBackground.copy(
-                alpha = (glassTintAlpha(isDark, appearance, material) + densityStep * 0.04f).coerceAtMost(1f)
-            )
+            val opticalTint = tint ?: actualBackground.copy(alpha = tintAlpha)
             val style = remember(shape, opticalTint, isDark) {
                 GlassStyle.regular.then {
                     shape(shape)
                     tint(opticalTint)
                     optics { copy(refractionStrength = 0.48f, refractionDisplacement = 9.dp) }
-                    specularIntensity(if (isDark) 0.36f else 0.52f)
+                    specularIntensity(if (isDark) 0.42f else 0.52f)
                     edgeShadow(Color.Black.copy(alpha = if (isDark) 0.32f else 0.12f))
                     ambientResponse(if (isDark) 0.08f else 0.12f)
                     contrast(if (isDark) 0.08f else 0f)
-                    whitePoint(if (isDark) -0.22f else 0f)
+                    whitePoint(if (isDark) -0.08f else 0f)
                     chromaMultiplier(1.1f)
                     chromaticAberrationStrength(0f)
                 }

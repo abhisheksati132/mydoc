@@ -17,6 +17,7 @@ import com.abhisheksati.mydoc.data.local.entity.RecentDocumentEntity
 import com.abhisheksati.mydoc.data.local.entity.ViewStateEntity
 import androidx.room.withTransaction
 import com.abhisheksati.mydoc.domain.model.DocumentFile
+import com.abhisheksati.mydoc.domain.model.DocumentFormats
 import com.abhisheksati.mydoc.domain.model.ReadingMode
 import com.abhisheksati.mydoc.domain.model.ViewState
 import com.abhisheksati.mydoc.domain.repository.DocumentRepository
@@ -105,26 +106,17 @@ class DocumentRepositoryImpl(
                     MediaStore.Files.FileColumns.MIME_TYPE,
                     MediaStore.Files.FileColumns.DATE_MODIFIED
                 )
-                val selection = """
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.pdf' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.doc' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.docx' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.xls' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.xlsx' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.ppt' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.pptx' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.txt' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.csv' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.md' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.epub' OR
-                    ${MediaStore.Files.FileColumns.DATA} LIKE '%.fb2'
-                """.trimIndent()
+                val supportedExts = DocumentFormats.supportedExtensions.toList()
+                val selection = supportedExts.joinToString(" OR ") {
+                    "${MediaStore.Files.FileColumns.DATA} LIKE ?"
+                }
+                val selectionArgs = supportedExts.map { "%.$it" }.toTypedArray()
 
                 contentResolver.query(
                     uri,
                     projection,
                     selection,
-                    null,
+                    selectionArgs,
                     "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
                 )?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
@@ -346,8 +338,9 @@ class DocumentRepositoryImpl(
                     )
                 }
 
-                // Remove stale broken URI
+                // Remove stale broken URI and migrate saved highlights
                 if (oldUri != newDoc.uri) {
+                    database.highlightDao().migrateDocumentUri(oldUri, newDoc.uri)
                     recentDao.deleteRecent(oldUri)
                     favoriteDao.deleteFavorite(oldUri)
                     viewStateDao.deleteViewState(oldUri)
@@ -492,19 +485,8 @@ class DocumentRepositoryImpl(
         }
 
         if (mimeType.isNullOrBlank()) {
-            val ext = displayName.substringAfterLast('.', "").lowercase()
-            mimeType = when (ext) {
-                "pdf" -> "application/pdf"
-                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                "doc" -> "application/msword"
-                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                "xls" -> "application/vnd.ms-excel"
-                "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-                "ppt" -> "application/vnd.ms-powerpoint"
-                "txt" -> "text/plain"
-                "csv" -> "text/csv"
-                else -> "application/octet-stream"
-            }
+            val ext = displayName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+            mimeType = DocumentFormats.mimeTypesFor(ext).firstOrNull() ?: "application/octet-stream"
         }
 
         return DocumentMetadata(

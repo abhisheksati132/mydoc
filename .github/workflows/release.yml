@@ -181,12 +181,14 @@ jobs:
           echo "version=$APP_VERSION" >> $GITHUB_OUTPUT
 
       - name: Decode Release Keystore
+        env:
+          MYDOC_KEYSTORE_BASE64: ${{ secrets.MYDOC_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "${{ secrets.MYDOC_KEYSTORE_BASE64 }}" ]; then
+          if [ -z "$MYDOC_KEYSTORE_BASE64" ]; then
             echo "ERROR: MYDOC_KEYSTORE_BASE64 secret is missing!"
             exit 1
           fi
-          echo "${{ secrets.MYDOC_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf '%s' "$MYDOC_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           if [ ! -s "$RUNNER_TEMP/release.jks" ]; then
             echo "ERROR: Decoded release.jks is empty or failed to decode."
             exit 1
@@ -250,7 +252,16 @@ jobs:
           echo "### APK verification (${#APKS[@]} artifacts)" >> "$GITHUB_STEP_SUMMARY"
           for apk in "${APKS[@]}"; do
             name=$(basename "$apk")
-            CERT_OUTPUT=$(apksigner verify --print-certs "$apk" 2>&1 || true)
+            if ! CERT_OUTPUT=$(apksigner verify --print-certs "$apk" 2>&1); then
+              echo "CRITICAL SECURITY FAILURE: apksigner verify failed for $name."
+              echo "apksigner output was: $CERT_OUTPUT"
+              exit 1
+            fi
+            if echo "$CERT_OUTPUT" | grep -qi "Signer #2"; then
+              echo "CRITICAL SECURITY FAILURE: $name has unexpected additional signers."
+              echo "apksigner output was: $CERT_OUTPUT"
+              exit 1
+            fi
             ACTUAL=$(echo "$CERT_OUTPUT" | grep -i "Signer #1 certificate SHA-256 digest:" | head -1 | awk '{print $NF}' | tr -d ' :' | tr '[:upper:]' '[:lower:]')
             if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$NORMALIZED_EXPECTED" ]; then
               echo "CRITICAL SECURITY FAILURE: $name is signed by '${ACTUAL:-nothing}', expected $NORMALIZED_EXPECTED."

@@ -24,13 +24,16 @@ class OcrEngine(private val context: Context) : Closeable {
             val image = InputImage.fromBitmap(bitmap, 0)
             recognizer.process(image)
                 .addOnSuccessListener { visionText ->
-                    cont.resume(visionText.text)
+                    if (cont.isActive) cont.resume(visionText.text)
                 }
                 .addOnFailureListener { e ->
-                    cont.resumeWithException(e)
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+                .addOnCanceledListener {
+                    if (cont.isActive) cont.cancel()
                 }
         } catch (e: Exception) {
-            cont.resumeWithException(e)
+            if (cont.isActive) cont.resumeWithException(e)
         }
     }
 
@@ -39,13 +42,16 @@ class OcrEngine(private val context: Context) : Closeable {
             val image = InputImage.fromFilePath(context, uri)
             recognizer.process(image)
                 .addOnSuccessListener { visionText ->
-                    cont.resume(visionText.text)
+                    if (cont.isActive) cont.resume(visionText.text)
                 }
                 .addOnFailureListener { e ->
-                    cont.resumeWithException(e)
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+                .addOnCanceledListener {
+                    if (cont.isActive) cont.cancel()
                 }
         } catch (e: Exception) {
-            cont.resumeWithException(e)
+            if (cont.isActive) cont.resumeWithException(e)
         }
     }
 }

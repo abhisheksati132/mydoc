@@ -104,7 +104,12 @@ def main():
         env["PATH"] = str(git / "usr/bin") + os.pathsep + env["PATH"]
         shell_args = ["SHELL=" + bash.as_posix()]
     bundle = source / "CPP/7zip/Bundles/Alone2"
-    for abi in args.abi or TARGETS:
+    requested_abis = list(args.abi or TARGETS)
+    if output.exists():
+        for existing in list(output.iterdir()):
+            if existing.is_dir() and existing.name not in requested_abis and not existing.is_symlink() and existing.resolve().is_relative_to(build_root):
+                shutil.rmtree(existing)
+    for abi in requested_abis:
         target = TARGETS[abi]
         # Upstream expands every object on the link line. Short names keep the
         # Windows command below its 8191-character shell limit.

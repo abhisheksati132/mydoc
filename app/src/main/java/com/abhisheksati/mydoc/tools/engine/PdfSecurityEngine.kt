@@ -190,24 +190,31 @@ class PdfSecurityEngine(private val context: Context) {
             for (p in 0 until totalPages) {
                 currentCoroutineContext().ensureActive()
                 val page = srcDoc.loadPage(p) as? PDFPage ?: continue
-                val st = runCatching { page.toStructuredText() }.getOrNull()
-                val hasText = st != null && st.blocks.any { b -> b.lines.any { l -> l.chars.isNotEmpty() } }
-                if (hasText) pagesWithText++
-                val quads = page.search(query)
-                if (quads != null && quads.isNotEmpty()) {
-                    for (hit in quads) {
-                        for (q in hit) {
-                            val annot = page.createAnnotation(PDFAnnotation.TYPE_REDACT)
-                            annot.rect = Rect(q.ul_x, q.ul_y, q.lr_x, q.lr_y)
-                            annot.color = floatArrayOf(0f, 0f, 0f)
-                            annot.update()
-                            redacted++
-                        }
+                try {
+                    val st = runCatching { page.toStructuredText() }.getOrNull()
+                    val hasText = try {
+                        st != null && st.blocks.any { b -> b.lines.any { l -> l.chars.isNotEmpty() } }
+                    } finally {
+                        runCatching { st?.destroy() }
                     }
-                    // Burn redactions permanently
-                    page.applyRedactions(true, PDFPage.REDACT_IMAGE_PIXELS, PDFPage.REDACT_LINE_ART_REMOVE_IF_COVERED, PDFPage.REDACT_TEXT_REMOVE)
+                    if (hasText) pagesWithText++
+                    val quads = page.search(query)
+                    if (quads != null && quads.isNotEmpty()) {
+                        for (hit in quads) {
+                            for (q in hit) {
+                                val annot = page.createAnnotation(PDFAnnotation.TYPE_REDACT)
+                                annot.rect = Rect(q.ul_x, q.ul_y, q.lr_x, q.lr_y)
+                                annot.color = floatArrayOf(0f, 0f, 0f)
+                                annot.update()
+                                redacted++
+                            }
+                        }
+                        // Burn redactions permanently
+                        page.applyRedactions(true, PDFPage.REDACT_IMAGE_PIXELS, PDFPage.REDACT_LINE_ART_REMOVE_IF_COVERED, PDFPage.REDACT_TEXT_REMOVE)
+                    }
+                } finally {
+                    runCatching { page.destroy() }
                 }
-                page.destroy()
                 val pct = 10 + (((p + 1).toFloat() / totalPages) * 80).toInt()
                 onProgress(ToolProgress(p + 1, totalPages, pct, "Redacting page ${p + 1}...", false))
             }

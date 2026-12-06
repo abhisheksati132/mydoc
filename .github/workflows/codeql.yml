@@ -49,7 +49,7 @@ jobs:
           # compile (e.g. a commit that only touches androidTest sources) leaves
           # the database empty and finalize fails with "could not process any of
           # it" (exit 32), so the traced build must compile from source.
-          ./gradlew :app:assembleDebug --no-daemon --no-build-cache --stacktrace
+          ./gradlew :app:assembleDebug :office-engine:assembleDebug :lint-rules:jar :macrobenchmark:assembleBenchmark --no-daemon --no-build-cache --stacktrace
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3

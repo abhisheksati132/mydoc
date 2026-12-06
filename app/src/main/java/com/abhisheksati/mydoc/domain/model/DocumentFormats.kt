@@ -1,5 +1,7 @@
 package com.abhisheksati.mydoc.domain.model
 
+import java.util.Locale
+
 /**
  * The single source of truth for what MyDoc can actually do with a file.
  *
@@ -102,7 +104,7 @@ data class FormatDescriptor(
 
 private val TEXT_EXTENSIONS = setOf(
     "txt", "md", "log", "json", "xml", "yaml", "yml", "ini", "conf", "sh", "sql",
-    "kt", "java", "py", "html", "css", "js", "ts", "c", "cpp", "h", "gradle",
+    "kt", "java", "py", "html", "htm", "css", "js", "ts", "c", "cpp", "h", "gradle",
     "properties", "bat"
 )
 
@@ -189,7 +191,7 @@ object DocumentFormats {
     val all: List<FormatDescriptor> get() = descriptors
 
     fun forExtension(extension: String?): FormatDescriptor? =
-        extension?.lowercase()?.trimStart('.')?.let { byExtension[it] }
+        extension?.lowercase(Locale.ROOT)?.trimStart('.')?.let { byExtension[it] }
 
     fun isKnown(extension: String?): Boolean = forExtension(extension) != null
 
@@ -197,7 +199,7 @@ object DocumentFormats {
 
     /** Why a file cannot be opened, when we know it up front. */
     fun failureFor(extension: String?): LoadFailure? =
-        extension?.lowercase()?.trimStart('.')?.let { explicitlyUnsupported[it] }
+        extension?.lowercase(Locale.ROOT)?.trimStart('.')?.let { explicitlyUnsupported[it] }
 
     fun familyOf(extension: String?): DocumentFamily =
         forExtension(extension)?.family ?: DocumentFamily.UNKNOWN
@@ -236,7 +238,7 @@ object DocumentFormats {
     val thumbnailExtensions: Set<String> =
         byExtension.values.filter { it.thumbnail != ThumbnailKind.ICON_ONLY }.map { it.extension }.toSet()
 
-    fun mimeTypesFor(extension: String?): List<String> = when (extension?.lowercase()) {
+    fun mimeTypesFor(extension: String?): List<String> = when (val ext = extension?.lowercase(Locale.ROOT)?.trimStart('.')) {
         "docx" -> listOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         "dotx" -> listOf("application/vnd.openxmlformats-officedocument.wordprocessingml.template")
         "xlsx" -> listOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -258,6 +260,11 @@ object DocumentFormats {
         "pdf" -> listOf("application/pdf")
         "epub" -> listOf("application/epub+zip")
         "fb2" -> listOf("application/x-fictionbook+xml", "application/xml")
-        else -> emptyList()
+        "html", "htm" -> listOf("text/html", "application/xhtml+xml")
+        "log" -> listOf("text/plain", "text/x-log")
+        "md" -> listOf("text/markdown", "text/plain")
+        "json" -> listOf("application/json", "text/plain")
+        "xml" -> listOf("application/xml", "text/xml", "text/plain")
+        else -> if (ext != null && familyOf(ext) == DocumentFamily.TEXT) listOf("text/plain") else emptyList()
     }
 }

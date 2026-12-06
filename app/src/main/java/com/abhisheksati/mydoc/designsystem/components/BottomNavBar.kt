@@ -49,7 +49,8 @@ fun BottomNavBar(
     currentTab: HomeTab,
     onTabSelected: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    motion: GlassMotionState? = null
 ) {
     val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
@@ -62,6 +63,7 @@ fun BottomNavBar(
         GlassSurface(
             shape = AppRadius.roundShape,
             hazeState = hazeState,
+            motion = motion,
             elevation = 8.dp,
             backgroundColor = scheme.surfaceContainerHigh,
             modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth()

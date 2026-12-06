@@ -54,8 +54,11 @@ data class StorageItem(
                 "mp3", "wav", "aac", "flac", "ogg", "m4a", "wma" -> StorageFileType.AUDIO
                 "zip", "rar", "7z", "tar", "gz", "bz2", "xz" -> StorageFileType.ARCHIVE
                 "apk", "xapk", "apks" -> StorageFileType.APK
-                "txt", "md", "json", "xml", "html", "css", "js", "ts", "kt", "java", "py", "c", "cpp", "h", "log", "yaml", "yml", "ini", "conf", "sh", "sql" -> StorageFileType.CODE_TEXT
-                else -> StorageFileType.GENERIC
+                else -> if (DocumentFormats.familyOf(extension) == DocumentFamily.TEXT) {
+                    StorageFileType.CODE_TEXT
+                } else {
+                    StorageFileType.GENERIC
+                }
             }
         }
 

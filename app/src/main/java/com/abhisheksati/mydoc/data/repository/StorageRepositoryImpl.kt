@@ -661,24 +661,37 @@ class StorageRepositoryImpl(
         }
         if (src.length() == 0L) return
         // Full-stream comparison at every size: head/tail sampling let middle corruption of
-        // large copies pass verification.
+        // large copies pass verification. Read full blocks independently to tolerate short reads
+        // across different filesystems/volumes (internal storage vs SD/OTG/FUSE).
         val srcBuf = ByteArray(64 * 1024)
         val destBuf = ByteArray(64 * 1024)
         java.io.FileInputStream(src).use { sIn ->
             java.io.FileInputStream(dest).use { dIn ->
                 while (true) {
-                    val sRead = sIn.read(srcBuf)
-                    val dRead = dIn.read(destBuf)
+                    val sRead = readChunkFully(sIn, srcBuf)
+                    val dRead = readChunkFully(dIn, destBuf)
                     if (sRead != dRead) {
                         throw java.io.IOException("Copied file length diverged for ${src.name}")
                     }
-                    if (sRead == -1) break
-                    if (!srcBuf.copyOf(sRead).contentEquals(destBuf.copyOf(dRead))) {
-                        throw java.io.IOException("Copied file checksum mismatch for ${src.name}")
+                    if (sRead == 0) break
+                    for (i in 0 until sRead) {
+                        if (srcBuf[i] != destBuf[i]) {
+                            throw java.io.IOException("Copied file checksum mismatch for ${src.name}")
+                        }
                     }
                 }
             }
         }
+    }
+
+    private fun readChunkFully(input: java.io.InputStream, buf: ByteArray): Int {
+        var total = 0
+        while (total < buf.size) {
+            val n = input.read(buf, total, buf.size - total)
+            if (n <= 0) break
+            total += n
+        }
+        return total
     }
 
     /**
@@ -919,6 +932,7 @@ class StorageRepositoryImpl(
         // overwrote: rollback used to leave those holding archive content after a failure.
         val rollbackActions = mutableListOf<suspend () -> Unit>()
         val commitActions = mutableListOf<() -> Unit>()
+        val backedUpPaths = mutableSetOf<String>()
         val extraction = runCatching {
             if (!zipFile.exists() || !zipFile.isFile) throw IllegalArgumentException("Zip file does not exist")
             if (!destinationDir.exists()) destinationDir.mkdirs()
@@ -984,9 +998,10 @@ class StorageRepositoryImpl(
 
                         if (targetWasNew) {
                             rollbackActions += { deleteTree(targetFile) }
-                        } else {
+                        } else if (backedUpPaths.add(targetFile.canonicalPath)) {
                             // REPLACE overwrote a user file. Keep the original bytes until the
-                            // whole archive lands so a later failure can put them back.
+                            // whole archive lands so a later failure (or duplicate archive entry)
+                            // never overwrites the pre-existing user backup.
                             val backup = File(parent, ".bak_${stagingToken}_${targetFile.name}")
                             if (!targetFile.renameTo(backup)) {
                                 targetFile.copyTo(backup, overwrite = true)
@@ -1296,7 +1311,7 @@ class StorageRepositoryImpl(
                 }
 
                 if (successfullyDeletedIds.isNotEmpty()) {
-                    trashDao?.deleteByIds(successfullyDeletedIds)
+                    trashDao?.deleteByIdsChunked(successfullyDeletedIds)
                 }
 
                 // Orphan accounting. A file in .trash with no row used to be deleted after 24 hours,
@@ -1545,7 +1560,7 @@ class StorageRepositoryImpl(
                     }
                 }
                 if (deletedIds.isNotEmpty()) {
-                    trashDao?.deleteByIds(deletedIds)
+                    trashDao?.deleteByIdsChunked(deletedIds)
                 }
                 // Items that could not be removed used to be folded into a success count, which the UI
                 // then announced as "Permanently deleted N items". A partial batch is reported as one.
@@ -1602,7 +1617,7 @@ class StorageRepositoryImpl(
                     val parent = f.parentFile
                     !f.exists() && parent != null && parent.exists() && parent.canRead()
                 }.forEach { idsToRemove += it.id }
-                if (idsToRemove.isNotEmpty()) trashDao?.deleteByIds(idsToRemove)
+                if (idsToRemove.isNotEmpty()) trashDao?.deleteByIdsChunked(idsToRemove)
                 if (failed == 0) {
                     Result.success(deleted)
                 } else {

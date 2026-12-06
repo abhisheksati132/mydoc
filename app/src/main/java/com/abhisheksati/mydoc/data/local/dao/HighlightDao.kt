@@ -20,4 +20,7 @@ interface HighlightDao {
 
     @Query("DELETE FROM highlights WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("UPDATE highlights SET documentUri = :newUri WHERE documentUri = :oldUri")
+    suspend fun migrateDocumentUri(oldUri: String, newUri: String)
 }

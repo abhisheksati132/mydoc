@@ -2,6 +2,7 @@ package com.abhisheksati.mydoc.discovery
 
 import android.content.Context
 import android.net.Uri
+import com.abhisheksati.mydoc.domain.model.DocumentFamily
 import com.abhisheksati.mydoc.domain.model.DocumentFormats
 import com.abhisheksati.mydoc.domain.model.ConverterKind
 import com.abhisheksati.mydoc.rendering.engine.MuPdfRenderer
@@ -79,7 +80,7 @@ class DocumentIndexer(private val context: Context,private val store: DiscoveryS
         try {
             if (file.length() > 16L * 1024 * 1024) {
                 status = "Not text-indexed: source exceeds 16 MiB"
-            } else if (ext in setOf("txt", "md", "csv", "tsv", "log", "json", "xml", "html")) {
+            } else if (ext in DocumentFormats.extensionsIn(DocumentFamily.TEXT) || ext in setOf("csv", "tsv")) {
                 pages.add(0 to file.readText().take(200_000))
                 status = "Text indexed"
             } else {

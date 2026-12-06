@@ -2630,38 +2630,49 @@ class PptxParser {
     private fun extractPicturesFromStream(bytes: ByteArray, output: MutableList<ByteArray>) {
         var idx = 0
         val len = bytes.size
+        val maxImageBytes = 5_000_000
+        var failedProbes = 0
+        val maxFailedProbes = 64
         while (idx < len - 4) {
-            if (output.size >= 30) break
+            if (output.size >= 30 || failedProbes >= maxFailedProbes) break
             // Check JPEG SOI (FF D8 FF)
             if (bytes[idx] == 0xFF.toByte() && bytes[idx + 1] == 0xD8.toByte() && bytes[idx + 2] == 0xFF.toByte()) {
                 var end = idx + 3
-                while (end < len - 1) {
+                val searchLimit = minOf(len - 1, idx + maxImageBytes - 1)
+                var found = false
+                while (end < searchLimit) {
                     if (bytes[end] == 0xFF.toByte() && bytes[end + 1] == 0xD9.toByte()) { // EOI
-                        val img = bytes.copyOfRange(idx, end + 2)
-                        if (img.size in 1024..5_000_000) {
-                            output.add(img)
+                        val size = end + 2 - idx
+                        if (size in 1024..maxImageBytes) {
+                            output.add(bytes.copyOfRange(idx, end + 2))
                         }
                         idx = end + 2
+                        found = true
                         break
                     }
                     end++
                 }
+                if (!found) failedProbes++
             }
             // Check PNG magic (89 50 4E 47)
             else if (bytes[idx] == 0x89.toByte() && bytes[idx + 1] == 0x50.toByte() && bytes[idx + 2] == 0x4E.toByte() && bytes[idx + 3] == 0x47.toByte()) {
                 var end = idx + 4
-                while (end < len - 8) {
+                val searchLimit = minOf(len - 8, idx + maxImageBytes - 7)
+                var found = false
+                while (end < searchLimit) {
                     // Search for IEND chunk (49 45 4E 44)
                     if (bytes[end] == 0x49.toByte() && bytes[end + 1] == 0x45.toByte() && bytes[end + 2] == 0x4E.toByte() && bytes[end + 3] == 0x44.toByte()) {
-                        val img = bytes.copyOfRange(idx, end + 8)
-                        if (img.size in 1024..5_000_000) {
-                            output.add(img)
+                        val size = end + 8 - idx
+                        if (size in 1024..maxImageBytes) {
+                            output.add(bytes.copyOfRange(idx, end + 8))
                         }
                         idx = end + 8
+                        found = true
                         break
                     }
                     end++
                 }
+                if (!found) failedProbes++
             }
             idx++
         }

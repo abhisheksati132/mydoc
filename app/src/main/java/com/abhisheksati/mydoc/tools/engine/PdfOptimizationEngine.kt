@@ -165,70 +165,73 @@ class PdfOptimizationEngine(private val context: Context) {
             null
         }
         var cleanSucceeded = false
-        if (srcDoc != null) {
-            try {
-                srcDoc.save(cleanOutFile.absolutePath, cleanParams)
-                cleanSucceeded = cleanOutFile.exists() && cleanOutFile.length() > 0 && isValidPdf(cleanOutFile)
-            } catch (_: Exception) {
-                cleanSucceeded = false
-                cleanOutFile.delete()
-            }
-        }
-
-        // Strategy B: Only as an extreme fallback for STRONG compression when vector-preserving
-        // methods cannot reduce size, to avoid destroying text searchability and vector quality.
-        val rasterOutFile = createTempOutputFile("compressed_raster", "pdf")
         var rasterSucceeded = false
-        val nonDestructiveReduced = (pdfBoxSucceeded && boxOutFile.exists() && boxOutFile.length() < originalSize * 0.95f) ||
-                (cleanOutFile.exists() && cleanOutFile.length() > 0 && cleanOutFile.length() < originalSize * 0.95f)
-
-        if (srcDoc != null && options.compressionLevel == CompressionLevel.STRONG && !nonDestructiveReduced) {
-            val outDoc = AndroidPdfDocument()
-            try {
-                val totalPages = srcDoc.countPages()
-                val renderScale = 0.85f
-
-                for (p in 0 until totalPages) {
-                    currentCoroutineContext().ensureActive()
-                    val page = srcDoc.loadPage(p)
-                    val b = page.bounds
-                    val w = (b.x1 - b.x0).toInt().coerceAtLeast(1)
-                    val h = (b.y1 - b.y0).toInt().coerceAtLeast(1)
-
-                    // The raster fallback renders every page; an oversized page box at a fixed
-                    // scale can exhaust the heap before compression even starts.
-                    val renderScale = cappedRenderScale(b.x1 - b.x0, b.y1 - b.y0, 0.85f)
-                    val pixmap = page.toPixmap(Matrix(renderScale, renderScale), ColorSpace.DeviceRGB, false)
-                    val bmp = try {
-                        Bitmap.createBitmap(pixmap.pixels, pixmap.width, pixmap.height, Bitmap.Config.ARGB_8888)
-                    } finally {
-                        pixmap.destroy()
-                        page.destroy()
-                    }
-
-                    val pageInfo = AndroidPdfDocument.PageInfo.Builder(w, h, p + 1).create()
-                    val aPage = outDoc.startPage(pageInfo)
-                    try {
-                        aPage.canvas.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), null)
-                    } finally {
-                        outDoc.finishPage(aPage)
-                        bmp.recycle()
-                    }
-
-                    val pct = 45 + ((p.toFloat() / totalPages) * 45).toInt()
-                    onProgress(ToolProgress(p + 1, totalPages, pct, "Compressing page ${p + 1} of $totalPages...", false))
+        val rasterOutFile = createTempOutputFile("compressed_raster", "pdf")
+        try {
+            if (srcDoc != null) {
+                try {
+                    srcDoc.save(cleanOutFile.absolutePath, cleanParams)
+                    cleanSucceeded = cleanOutFile.exists() && cleanOutFile.length() > 0 && isValidPdf(cleanOutFile)
+                } catch (_: Exception) {
+                    cleanSucceeded = false
+                    cleanOutFile.delete()
                 }
-
-                FileOutputStream(rasterOutFile).use { outDoc.writeTo(it) }
-                rasterSucceeded = rasterOutFile.exists() && rasterOutFile.length() > 0 && isValidPdf(rasterOutFile)
-            } catch (_: Exception) {
-                rasterSucceeded = false
-                rasterOutFile.delete()
-            } finally {
-                outDoc.close()
             }
+
+            // Strategy B: Only as an extreme fallback for STRONG compression when vector-preserving
+            // methods cannot reduce size, to avoid destroying text searchability and vector quality.
+            val nonDestructiveReduced = (pdfBoxSucceeded && boxOutFile.exists() && boxOutFile.length() < originalSize * 0.95f) ||
+                    (cleanOutFile.exists() && cleanOutFile.length() > 0 && cleanOutFile.length() < originalSize * 0.95f)
+
+            if (srcDoc != null && options.compressionLevel == CompressionLevel.STRONG && !nonDestructiveReduced) {
+                val outDoc = AndroidPdfDocument()
+                try {
+                    val totalPages = srcDoc.countPages()
+
+                    for (p in 0 until totalPages) {
+                        currentCoroutineContext().ensureActive()
+                        val page = srcDoc.loadPage(p)
+                        val b = page.bounds
+                        val w = (b.x1 - b.x0).toInt().coerceAtLeast(1)
+                        val h = (b.y1 - b.y0).toInt().coerceAtLeast(1)
+
+                        // The raster fallback renders every page; an oversized page box at a fixed
+                        // scale can exhaust the heap before compression even starts.
+                        val renderScale = cappedRenderScale(b.x1 - b.x0, b.y1 - b.y0, 0.85f)
+                        val pixmap = page.toPixmap(Matrix(renderScale, renderScale), ColorSpace.DeviceRGB, false)
+                        val bmp = try {
+                            Bitmap.createBitmap(pixmap.pixels, pixmap.width, pixmap.height, Bitmap.Config.ARGB_8888)
+                        } finally {
+                            pixmap.destroy()
+                            page.destroy()
+                        }
+
+                        val pageInfo = AndroidPdfDocument.PageInfo.Builder(w, h, p + 1).create()
+                        val aPage = outDoc.startPage(pageInfo)
+                        try {
+                            aPage.canvas.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), null)
+                        } finally {
+                            outDoc.finishPage(aPage)
+                            bmp.recycle()
+                        }
+
+                        val pct = 45 + ((p.toFloat() / totalPages) * 45).toInt()
+                        onProgress(ToolProgress(p + 1, totalPages, pct, "Compressing page ${p + 1} of $totalPages...", false))
+                    }
+
+                    FileOutputStream(rasterOutFile).use { outDoc.writeTo(it) }
+                    rasterSucceeded = rasterOutFile.exists() && rasterOutFile.length() > 0 && isValidPdf(rasterOutFile)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    rasterSucceeded = false
+                    rasterOutFile.delete()
+                } finally {
+                    outDoc.close()
+                }
+            }
+        } finally {
+            srcDoc?.destroy()
         }
-        srcDoc?.destroy()
 
         onProgress(ToolProgress(100, 100, 95, "Selecting most efficient compression...", false))
 

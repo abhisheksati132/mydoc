@@ -133,7 +133,7 @@ object RtfReader {
                             }
                         }
                     }
-                    i = (i + binarySkip).coerceAtMost(text.length)
+                    i = (i.toLong() + binarySkip.toLong()).coerceAtMost(text.length.toLong()).toInt()
                 }
 
                 ch == '\r' || ch == '\n' -> i++

@@ -75,9 +75,13 @@ android {
             useSupportLibrary = true
         }
 
-        val releaseCertSha256 = (project.findProperty("mydoc.release.cert.sha256") as? String)
+        val rawCertSha256 = (project.findProperty("mydoc.release.cert.sha256") as? String)
             ?: System.getenv("MYDOC_RELEASE_CERT_SHA256")
             ?: ""
+        val releaseCertSha256 = rawCertSha256.replace(":", "").replace(" ", "").lowercase()
+        if (releaseCertSha256.isNotEmpty() && !releaseCertSha256.matches(Regex("^[0-9a-f]{64}$"))) {
+            throw GradleException("Invalid RELEASE_CERT_SHA256 format: expected 64 hex characters.")
+        }
         buildConfigField("String", "RELEASE_CERT_SHA256", "\"$releaseCertSha256\"")
     }
 
@@ -150,9 +154,6 @@ val archiveEngineAbis = providers.gradleProperty("mydoc.archive.abis")
     .orElse("arm64-v8a,armeabi-v7a,x86,x86_64").get().split(',')
 val allArchiveAbis = setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 require(archiveEngineAbis.isNotEmpty() && archiveEngineAbis.all { it in allArchiveAbis })
-if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
-    require(archiveEngineAbis.toSet() == allArchiveAbis) { "Release builds require every archive-engine ABI" }
-}
 val buildArchiveEngine = tasks.register<ArchiveEngineBuildTask>("buildArchiveEngine") {
     inputs.files(rootProject.file("scripts/build-archive-engine.py"),
         rootProject.file("third_party/7zip/7z2606-src.tar.xz"), file("src/main/cpp/archive_entry.cpp"),
@@ -162,7 +163,8 @@ val buildArchiveEngine = tasks.register<ArchiveEngineBuildTask>("buildArchiveEng
     inputs.file(androidComponents.sdkComponents.ndkDirectory.map { it.file("source.properties") })
         .withPropertyName("archiveNdkToolchain")
     libraryDirectory.set(layout.buildDirectory.dir("generated/archive-engine/jniLibs"))
-    commandLine(listOf("python", rootProject.file("scripts/build-archive-engine.py").absolutePath,
+    val pythonExe = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(listOf(pythonExe, rootProject.file("scripts/build-archive-engine.py").absolutePath,
         "--sdk", androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath,
         "--ndk-version", android.ndkVersion.orEmpty(),
         "--output", layout.buildDirectory.dir("generated/archive-engine/jniLibs").get().asFile.absolutePath) +
@@ -255,6 +257,9 @@ gradle.taskGraph.whenReady {
                 (task.name.startsWith("assemble") || task.name.startsWith("bundle"))
     }
     if (isReleaseBuildRequested) {
+        if (archiveEngineAbis.toSet() != allArchiveAbis) {
+            throw GradleException("Release builds require every archive-engine ABI (${allArchiveAbis.joinToString()})")
+        }
         val keystorePath = System.getenv("MYDOC_KEYSTORE_PATH")
             ?: (project.findProperty("mydoc.keystore.path") as? String)
         val keystorePass = System.getenv("MYDOC_KEYSTORE_PASSWORD")

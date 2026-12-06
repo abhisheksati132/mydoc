@@ -207,6 +207,13 @@ fun VideoPlayerScreen(
                 screenBrightness = originalBrightness
             }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    activity?.setPictureInPictureParams(
+                        PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()
+                    )
+                }
+            }
             // The bars were hidden for playback; the rest of the app needs them back.
             if (window != null) {
                 WindowCompat.getInsetsController(window, playerContentView).show(WindowInsetsCompat.Type.systemBars())
@@ -372,7 +379,7 @@ fun VideoPlayerScreen(
     }
 
     // Periodic position polling for the timeline scrubber, and the checkpoint it makes possible.
-    LaunchedEffect(isPlaying, checkpoints, resumeReady) {
+    LaunchedEffect(exoPlayer, isPlaying, checkpoints, resumeReady) {
         if (!resumeReady) return@LaunchedEffect
         while (isPlaying) {
             val position = exoPlayer.currentPosition
@@ -387,7 +394,7 @@ fun VideoPlayerScreen(
     }
 
     val videoLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(videoLifecycleOwner, checkpoints, resumeReady) {
+    DisposableEffect(exoPlayer, videoLifecycleOwner, checkpoints, resumeReady) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                 if (activity?.isInPictureInPictureMode != true) exoPlayer.pause()
@@ -521,7 +528,13 @@ fun VideoPlayerScreen(
                 }
             },
             update = { playerView ->
+                if (playerView.player !== exoPlayer) {
+                    playerView.player = exoPlayer
+                }
                 playerView.resizeMode = VideoResizeMode.entries[resizeModeIndex].mode
+            },
+            onRelease = { playerView ->
+                playerView.player = null
             },
             modifier = Modifier
                 .fillMaxSize()

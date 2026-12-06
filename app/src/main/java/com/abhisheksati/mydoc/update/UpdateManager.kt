@@ -108,14 +108,9 @@ class UpdateManager(
     }
 
     suspend fun checkForUpdates(isLaunchCheck: Boolean = false) {
-        if (!operation.tryLock()) {
-            if (!isLaunchCheck) {
-                val gen = generation.get()
-                synchronized(stateLock) {
-                    if (_state.value is UpdateUiState.Idle) setStateIfCurrent(gen, UpdateUiState.Checking)
-                }
-            }
-            return
+        if (isLaunchCheck && !operation.tryLock()) return
+        if (!isLaunchCheck) {
+            operation.lock()
         }
         val gen = generation.get()
         try {

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -61,6 +62,12 @@ class TtsPlaybackService : Service() {
             }
         }
         startForegroundCompat()
+        val currentState = ttsController.playbackState.value
+        if (intent?.action == null && currentState == TtsPlaybackState.ERROR) {
+            stopForegroundCompat()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (observers == null) observe()
         return START_NOT_STICKY
     }
@@ -68,11 +75,14 @@ class TtsPlaybackService : Service() {
     private fun observe() {
         observers = scope.launch {
             launch {
-                // The controller is IDLE while the first page's text is still loading, so a bare
-                // IDLE must not tear the service down before it has ever played; only an IDLE
-                // after real playback (or an engine error) ends the session.
+                // Stop if playback has already finished or errored; also watch utterance/title
+                // changes so notification text stays live while playbackState remains PLAYING.
                 var hasPlayed = false
-                ttsController.playbackState.collectLatest { state ->
+                combine(
+                    ttsController.playbackState,
+                    ttsController.currentUtterance,
+                    ttsController.title
+                ) { state, _, _ -> state }.collectLatest { state ->
                     updateSession()
                     if (state == TtsPlaybackState.PLAYING || state == TtsPlaybackState.PAUSED) {
                         hasPlayed = true
@@ -80,14 +90,16 @@ class TtsPlaybackService : Service() {
                     if (state == TtsPlaybackState.ERROR || (state == TtsPlaybackState.IDLE && hasPlayed)) {
                         stopForegroundCompat()
                         stopSelf()
+                    } else if (state == TtsPlaybackState.IDLE && ttsController.currentUtterance.value.isEmpty()) {
+                        // Controller finished before observer subscribed (e.g. blank document).
+                        kotlinx.coroutines.delay(150)
+                        if (ttsController.playbackState.value == TtsPlaybackState.IDLE) {
+                            stopForegroundCompat()
+                            stopSelf()
+                        }
                     } else {
                         notify(buildNotification(state))
                     }
-                }
-            }
-            launch {
-                ttsController.title.collectLatest {
-                    updateSession()
                 }
             }
         }

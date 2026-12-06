@@ -1268,4 +1268,6 @@
         <item quantity="one">%1$d item ready to move</item>
         <item quantity="other">%1$d items ready to move</item>
     </plurals>
+    <string name="viewer_view_formatted">Formatted view</string>
+    <string name="viewer_view_source">Source code</string>
 </resources>

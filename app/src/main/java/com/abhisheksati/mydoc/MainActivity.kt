@@ -301,9 +301,20 @@ class MainActivity : ComponentActivity() {
                 // HomeScreen, so tapping it from the viewer, settings or search dropped the request
                 // on the floor. The request is state now, and a pending one resolves to Home.
                 var quickScanRequested by remember { mutableStateOf(false) }
+                val triggerQuickScan = {
+                    isDesignSystemPreviewOpen = false
+                    isSettingsOpen = false
+                    isSpotlightSearchOpen = false
+                    currentPhoto = null
+                    currentVideo = null
+                    currentAudio = null
+                    currentDocument = null
+                    currentPreview = null
+                    quickScanRequested = true
+                }
                 LaunchedEffect(Unit) {
-                    if (pendingQuickScan.getAndSet(false)) quickScanRequested = true
-                    MainActivity.quickScanEvents.collect { quickScanRequested = true }
+                    if (pendingQuickScan.getAndSet(false)) triggerQuickScan()
+                    MainActivity.quickScanEvents.collect { triggerQuickScan() }
                 }
 
                 val photo = currentPhoto
@@ -768,7 +779,12 @@ class MainActivity : ComponentActivity() {
         }
 
         if (uri != null) {
-            // Guard against external intents targeting private internal app storage
+            // Guard against external intents targeting private internal app storage or our own FileProvider
+            if (uri.scheme == "content" && uri.authority == "$packageName.fileprovider") {
+                SecureLog.warn("MainActivity", "Blocked attempt to open internal FileProvider URI from external intent")
+                showMessage(getString(R.string.main_blocked_private_file))
+                return
+            }
             if (uri.scheme == "file") {
                 val path = uri.path
                 if (path != null) {
@@ -785,7 +801,7 @@ class MainActivity : ComponentActivity() {
             // Consume the intent so subsequent launches or crashes do not re-trigger in an infinite loop
             intent.action = null
             intent.data = null
-            openUriOrFile(uri = uri, mimeType = intent.type)
+            openUriOrFile(uri = uri, mimeType = intent.type, allowApkInstall = false)
         }
     }
 
@@ -795,7 +811,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOpenFile(file: File, siblingFiles: List<File>? = null, initialPage: Int? = null) {
         val uri = Uri.fromFile(file)
-        openUriOrFile(uri = uri, fileName = file.name, file = file, siblingFiles = siblingFiles, initialPage = initialPage)
+        openUriOrFile(uri = uri, fileName = file.name, file = file, siblingFiles = siblingFiles, initialPage = initialPage, allowApkInstall = true)
     }
 
     /** Widget row tap: open the named document if it is still a recent, falling back to our copy. */
@@ -875,7 +891,8 @@ class MainActivity : ComponentActivity() {
         fileName: String? = null,
         file: File? = null,
         siblingFiles: List<File>? = null,
-        initialPage: Int? = null
+        initialPage: Int? = null,
+        allowApkInstall: Boolean = false
     ) {
         val effectiveName = fileName ?: runCatching {
             if (uri.scheme == "content") {
@@ -908,16 +925,9 @@ class MainActivity : ComponentActivity() {
             effectiveName.endsWith(".wav", true) -> "audio/wav"
             effectiveName.endsWith(".ogg", true) -> "audio/ogg"
             effectiveName.endsWith(".opus", true) -> "audio/opus"
-            effectiveName.endsWith(".pdf", true) -> "application/pdf"
-            effectiveName.endsWith(".docx", true) -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            effectiveName.endsWith(".doc", true) -> "application/msword"
-            effectiveName.endsWith(".xlsx", true) -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            effectiveName.endsWith(".xls", true) -> "application/vnd.ms-excel"
-            effectiveName.endsWith(".pptx", true) -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            effectiveName.endsWith(".ppt", true) -> "application/vnd.ms-powerpoint"
-            effectiveName.endsWith(".txt", true) -> "text/plain"
-            effectiveName.endsWith(".epub", true) -> "application/epub+zip"
-            else -> null
+            else -> com.abhisheksati.mydoc.domain.model.DocumentFormats
+                .mimeTypesFor(effectiveName.substringAfterLast('.', ""))
+                .firstOrNull()
         }
 
         val detectedMime = mimeType?.takeIf { it != "*/*" }
@@ -928,8 +938,8 @@ class MainActivity : ComponentActivity() {
         val displayName = effectiveName
 
         when {
-            detectedMime == com.abhisheksati.mydoc.util.LocalApkInstaller.MIME ||
-                displayName.endsWith(".apk", ignoreCase = true) -> {
+            allowApkInstall && (detectedMime == com.abhisheksati.mydoc.util.LocalApkInstaller.MIME ||
+                displayName.endsWith(".apk", ignoreCase = true)) -> {
                 lifecycleScope.launch {
                     try {
                         val staged = com.abhisheksati.mydoc.util.LocalApkInstaller.stage(this@MainActivity, uri)

@@ -92,6 +92,10 @@ def prepare(sdk):
     cache = Path(os.environ.get("MYDOC_WORD_ENGINE_CACHE", str(Path(os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))) / "caches/mydoc-word-engine")))
     cache.mkdir(parents=True, exist_ok=True)
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    for sub in ("lib", "assets"):
+        sub_dir = OUTPUT / sub
+        if sub_dir.exists() and not sub_dir.is_symlink():
+            shutil.rmtree(sub_dir)
     common = None
     for spec in lock["packages"]:
         print(f"Preparing Word engine {lock['version']} for {spec['abi']}", flush=True)

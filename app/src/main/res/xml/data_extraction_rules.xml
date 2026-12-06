@@ -35,6 +35,8 @@
         <exclude domain="file" path="rename_journals" />
         <!-- Crash logs describe one device's failure and are not useful elsewhere. -->
         <exclude domain="file" path="crash" />
+        <!-- Archive job history references private local file paths. -->
+        <exclude domain="file" path="archive-history.json" />
     </cloud-backup>
 
     <device-transfer>
@@ -72,5 +74,7 @@
         <exclude domain="file" path="rename_journals" />
         <!-- Crash logs describe one device's failure and are not useful elsewhere. -->
         <exclude domain="file" path="crash" />
+        <!-- Archive job history references private local file paths. -->
+        <exclude domain="file" path="archive-history.json" />
     </device-transfer>
 </data-extraction-rules>

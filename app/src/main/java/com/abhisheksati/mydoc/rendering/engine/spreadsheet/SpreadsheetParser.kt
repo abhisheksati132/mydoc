@@ -282,25 +282,46 @@ class SpreadsheetParser {
         var contentXml: ByteArray? = null
         try {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                val buf = ByteArray(16_384)
+                val maxEntries = 2_000
+                val maxOdsEntry = 25L * 1024L * 1024L
+                val maxTotalDecompressed = 100L * 1024L * 1024L
+                var entryCount = 0
+                var totalDecompressed = 0L
                 var entry: ZipEntry? = zis.nextEntry
                 while (entry != null) {
-                    if (!entry.isDirectory && entry.name.equals("content.xml", ignoreCase = true)) {
-                        val buf = ByteArray(16_384)
+                    entryCount++
+                    if (entryCount > maxEntries) {
+                        SecureLog.warn("SpreadsheetParser", "ODS entry count exceeds $maxEntries limit")
+                        return null
+                    }
+                    val normalizedName = entry.name.replace('\\', '/').trimStart('/')
+                    if (!entry.isDirectory && normalizedName.equals("content.xml", ignoreCase = true)) {
                         val baos = java.io.ByteArrayOutputStream()
                         var entryRead = 0L
-                        val maxOdsEntry = 25L * 1024L * 1024L
                         var n: Int
                         while (zis.read(buf).also { n = it } != -1) {
-                            if (entryRead + n > maxOdsEntry) {
-                                SecureLog.warn("SpreadsheetParser", "ODS content.xml exceeds 25 MB limit")
-                                contentXml = null
-                                break
+                            if (entryRead + n > maxOdsEntry || totalDecompressed + n > maxTotalDecompressed) {
+                                SecureLog.warn("SpreadsheetParser", "ODS content.xml exceeds size limit")
+                                return null
                             }
                             baos.write(buf, 0, n)
                             entryRead += n
+                            totalDecompressed += n
                         }
-                        if (entryRead <= maxOdsEntry) contentXml = baos.toByteArray()
+                        contentXml = baos.toByteArray()
                         break
+                    } else if (!entry.isDirectory) {
+                        // Drain skipped entries with a hard cap so ZipInputStream.closeEntry() cannot
+                        // decompress an unbounded zip-bomb entry silently.
+                        var n: Int
+                        while (zis.read(buf).also { n = it } != -1) {
+                            totalDecompressed += n
+                            if (totalDecompressed > maxTotalDecompressed) {
+                                SecureLog.warn("SpreadsheetParser", "ODS total decompressed bytes exceed 100 MB limit")
+                                return null
+                            }
+                        }
                     }
                     zis.closeEntry()
                     entry = zis.nextEntry

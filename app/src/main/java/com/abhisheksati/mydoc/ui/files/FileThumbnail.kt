@@ -56,6 +56,7 @@ import com.abhisheksati.mydoc.rendering.engine.spreadsheet.XlsxConverter
 import com.abhisheksati.mydoc.rendering.engine.word.DocxConverter
 import com.abhisheksati.mydoc.designsystem.tokens.AppRadius
 import com.abhisheksati.mydoc.designsystem.tokens.AppSpacing
+import com.abhisheksati.mydoc.domain.model.DocumentFamily
 import com.abhisheksati.mydoc.domain.model.DocumentFormats
 import com.abhisheksati.mydoc.domain.model.LibraryItem
 import com.abhisheksati.mydoc.domain.model.MediaKind
@@ -98,7 +99,8 @@ private val pdfThumbnailCache = object : LruCache<String, ImageBitmap>(MAX_THUMB
 fun clearThumbnailMemoryCache() {
     pdfThumbnailCache.evictAll()
 }
-private val textPreviewExtensions = setOf("txt", "md", "csv", "log", "json")
+private val textPreviewExtensions: Set<String> =
+    DocumentFormats.extensionsIn(DocumentFamily.TEXT) + setOf("csv", "tsv")
 // Formats whose first page the registry says is reachable through a converter.
 private val officePreviewExtensions: Set<String> = DocumentFormats.thumbnailExtensions
     .filter { it != "pdf" }
@@ -280,13 +282,13 @@ fun LibraryThumbnail(
     }
 }
 
-private fun genericTypeFor(extension: String): StorageFileType = when (extension) {
-    "doc", "docx" -> StorageFileType.WORD
-    "xls", "xlsx" -> StorageFileType.EXCEL
-    "ppt", "pptx" -> StorageFileType.PPT
-    "zip", "rar", "7z" -> StorageFileType.ARCHIVE
-    "apk" -> StorageFileType.APK
-    "txt", "md", "csv", "log", "json" -> StorageFileType.CODE_TEXT
+private fun genericTypeFor(extension: String): StorageFileType = when {
+    extension in setOf("doc", "docx") -> StorageFileType.WORD
+    extension in setOf("xls", "xlsx") -> StorageFileType.EXCEL
+    extension in setOf("ppt", "pptx") -> StorageFileType.PPT
+    extension in setOf("zip", "rar", "7z") -> StorageFileType.ARCHIVE
+    extension == "apk" -> StorageFileType.APK
+    extension in textPreviewExtensions -> StorageFileType.CODE_TEXT
     else -> StorageFileType.GENERIC
 }
 

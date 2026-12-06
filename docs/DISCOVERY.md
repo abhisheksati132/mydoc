@@ -2,7 +2,7 @@
 
 Rendered Office indexing requires the optional MyDoc Office Engine from **Settings → Reading**. Without it, filename search and tags remain available and text extraction reports why it is unavailable. PDF and other independent extraction routes remain available.
 
-Open **Search → Contents, tags & smart collections**. Choose files or a folder using Android's picker. MyDoc does not crawl storage without this choice. SAF read grants are retained where supported; a revoked grant, missing file or unavailable provider is shown during refresh/open. **Relink** reconnects a file chosen at a new location while preserving its tags. **Remove from index** never deletes its original.
+Open **Search → Contents, tags & smart collections**. Choose files or a folder using Android's picker. MyDoc does not crawl device storage without this choice (documents you explicitly open in the reader also have their offline copy indexed in the background for Spotlight search under the same size and page caps). SAF read grants are retained where supported; a revoked grant, missing file or unavailable provider is shown during refresh/open. **Relink** reconnects a file chosen at a new location while preserving its tags. **Remove from index** never deletes its original.
 
 The private SQLite FTS4 index stores page text and metadata on device, excluding URI/page-number fields from token indexing. Results include a snippet and open the original at the matching rendered page. Queries use quoted prefix tokens, not raw FTS operators. Filenames are also searched. Each document contributes one matching page before the 200-document content-result cap, so a long book cannot hide every other document.
 

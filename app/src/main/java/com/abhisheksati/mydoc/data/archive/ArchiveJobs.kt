@@ -108,18 +108,25 @@ class ArchiveJobs(private val context: Context) {
         if (worker?.isActive == true) return
         worker = scope.launch {
             while (true) {
-                val next = records.value.lastOrNull { it.status == ArchiveJobStatus.QUEUED } ?: break
-                val task = pending.remove(next.id)
-                if (task == null) { update(next.id) { if (it.status == ArchiveJobStatus.QUEUED) it.copy(status = ArchiveJobStatus.INTERRUPTED) else it }; continue }
-                currentId = next.id
-                val start = android.os.SystemClock.elapsedRealtime()
-                update(next.id) { it.copy(status = ArchiveJobStatus.RUNNING, startedAt = start) }
+                val (next, task, start) = synchronized(this@ArchiveJobs) {
+                    val candidate = records.value.lastOrNull { it.status == ArchiveJobStatus.QUEUED } ?: return@synchronized null
+                    val queuedTask = pending.remove(candidate.id)
+                    if (queuedTask == null) {
+                        update(candidate.id) { if (it.status == ArchiveJobStatus.QUEUED) it.copy(status = ArchiveJobStatus.INTERRUPTED) else it }
+                        return@synchronized Triple(candidate, null, 0L)
+                    }
+                    currentId = candidate.id
+                    val startedAt = android.os.SystemClock.elapsedRealtime()
+                    update(candidate.id) { it.copy(status = ArchiveJobStatus.RUNNING, startedAt = startedAt) }
+                    Triple(candidate, queuedTask, startedAt)
+                } ?: break
+                if (task == null) continue
                 val engine = NativeArchiveEngine(context, onControl = { handle ->
                     control = handle; update(next.id) { it.copy(canPause = handle != null) }
                 }, onProgress = { progress ->
                     update(next.id) { it.copy(progress = progress, elapsedMillis = android.os.SystemClock.elapsedRealtime() - start) }
                 })
-                operation = launch {
+                val op = launch(start = CoroutineStart.LAZY) {
                     try {
                         if (records.value.none { it.id == next.id && it.status == ArchiveJobStatus.RUNNING }) throw CancellationException()
                         val outputs = when (val request = task.request) {
@@ -137,9 +144,25 @@ class ArchiveJobs(private val context: Context) {
                             outputs = (error as? ArchiveMergeRecovery)?.let { recovery -> listOf(recovery.directory) }.orEmpty()) }
                     } finally { task.password?.fill('\u0000'); control = null }
                 }
-                operation?.join()
-                operation = null
-                currentId = null
+                val stillRunning = synchronized(this@ArchiveJobs) {
+                    if (records.value.any { it.id == next.id && it.status == ArchiveJobStatus.RUNNING }) {
+                        operation = op
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (stillRunning) {
+                    op.start()
+                    op.join()
+                } else {
+                    op.cancel()
+                    task.password?.fill('\u0000')
+                }
+                synchronized(this@ArchiveJobs) {
+                    operation = null
+                    currentId = null
+                }
                 persist()
             }
             synchronized(this@ArchiveJobs) { worker = null; onIdle() }
@@ -147,11 +170,15 @@ class ArchiveJobs(private val context: Context) {
     }
 
     fun cancel(id: String) {
-        if (records.value.none { it.id == id && it.active }) return
-        if (id == currentId) { update(id) { it.copy(status = ArchiveJobStatus.CANCELLED) }; operation?.cancel() }
-        else {
-            pending.remove(id)?.password?.fill('\u0000')
-            update(id) { if (it.status == ArchiveJobStatus.QUEUED) it.copy(status = ArchiveJobStatus.CANCELLED) else it }
+        synchronized(this@ArchiveJobs) {
+            if (records.value.none { it.id == id && it.active }) return
+            if (id == currentId) {
+                update(id) { it.copy(status = ArchiveJobStatus.CANCELLED) }
+                operation?.cancel()
+            } else {
+                pending.remove(id)?.password?.fill('\u0000')
+                update(id) { if (it.status == ArchiveJobStatus.QUEUED) it.copy(status = ArchiveJobStatus.CANCELLED) else it }
+            }
         }
         scope.launch { persist() }
     }

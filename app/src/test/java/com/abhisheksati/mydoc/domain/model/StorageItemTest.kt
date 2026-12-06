@@ -42,6 +42,11 @@ class StorageItemTest {
         val codeItem = StorageItem(File("/fake/main.kt"), isDirectory = false)
         assertEquals(StorageFileType.CODE_TEXT, codeItem.fileType)
 
+        for (ext in listOf("html", "htm", "log", "gradle", "properties")) {
+            val textItem = StorageItem(File("/fake/sample.$ext"), isDirectory = false)
+            assertEquals(ext, StorageFileType.CODE_TEXT, textItem.fileType)
+        }
+
         val dirItem = StorageItem(File("/fake/my_folder"), isDirectory = true, itemCount = 5)
         assertEquals(StorageFileType.DIRECTORY, dirItem.fileType)
         assertEquals("5 items", dirItem.formattedSize)

@@ -34,6 +34,7 @@ import com.abhisheksati.mydoc.domain.model.ExplorerSearchOptions
 import com.abhisheksati.mydoc.domain.model.ExplorerRenamePlan
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.drop
 import com.abhisheksati.mydoc.data.local.ExplorerPreferences
 import com.abhisheksati.mydoc.domain.model.FolderViewPreferences
@@ -158,17 +159,28 @@ class FileManagerViewModel(
         refreshVolumes()
         loadDirectory(initialDir, addToHistory = false)
         viewModelScope.launch {
-            storageRepository.getTrashItems().collect { list ->
-                _uiState.update { it.copy(trashItems = list) }
-            }
+            storageRepository.getTrashItems()
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    _uiState.update { it.copy(userMessage = UserMessages.readFailure("FileManager", e)) }
+                }
+                .collect { list ->
+                    _uiState.update { it.copy(trashItems = list) }
+                }
         }
     }
 
     fun refreshVolumes() {
         viewModelScope.launch {
-            val volumes = storageRepository.getStorageVolumes()
-            registeredVolumes = volumes
-            _uiState.update { it.copy(storageVolumes = volumes) }
+            try {
+                val volumes = storageRepository.getStorageVolumes()
+                registeredVolumes = volumes
+                _uiState.update { it.copy(storageVolumes = volumes) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(userMessage = UserMessages.readFailure("FileManager", e)) }
+            }
         }
     }
 
@@ -513,22 +525,36 @@ class FileManagerViewModel(
         if (!plan.canApply || _uiState.value.activeOperation != null) return
         _uiState.update { it.copy(activeOperation = "rename", isLoading = true) }
         viewModelScope.launch {
-            val result = storageRepository.renameBatch(plan)
-            _uiState.update { it.copy(activeOperation = null, isLoading = false, selectedFiles = emptySet(), isSelectionMode = false,
-                userMessage = when {
-                    result.success -> UiText.Res(R.string.explorer_rename_done)
-                    result.unresolvedPaths.isEmpty() -> UiText.Res(R.string.explorer_rename_rolled_back)
-                    else -> UiText.Res(R.string.explorer_rename_recovery, listOf(result.unresolvedPaths.joinToString("\n")))
-                }) }
-            reloadCurrentSource()
-            refreshRenameRecovery()
+            try {
+                val result = storageRepository.renameBatch(plan)
+                _uiState.update { it.copy(selectedFiles = emptySet(), isSelectionMode = false,
+                    userMessage = when {
+                        result.success -> UiText.Res(R.string.explorer_rename_done)
+                        result.unresolvedPaths.isEmpty() -> UiText.Res(R.string.explorer_rename_rolled_back)
+                        else -> UiText.Res(R.string.explorer_rename_recovery, listOf(result.unresolvedPaths.joinToString("\n")))
+                    }) }
+                reloadCurrentSource()
+                refreshRenameRecovery()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(userMessage = UserMessages.readFailure("FileManager", e)) }
+            } finally {
+                _uiState.update { it.copy(activeOperation = null, isLoading = false) }
+            }
         }
     }
 
     fun dismissRenameRecovery() {
         viewModelScope.launch {
-            storageRepository.dismissRenameRecovery()
-            _uiState.update { it.copy(renameRecovery = emptyList()) }
+            try {
+                storageRepository.dismissRenameRecovery()
+                _uiState.update { it.copy(renameRecovery = emptyList()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(userMessage = UserMessages.readFailure("FileManager", e)) }
+            }
         }
     }
 
@@ -875,23 +901,37 @@ class FileManagerViewModel(
                     canGoBack = true
                 )
             }
-            val items = storageRepository.queryCategory(category)
-            if (generation != listRequestGeneration) return@launch
-            val sortOrder = _uiState.value.sortOrder
-            val (sorted, survivingPaths) = withContext(ioDispatcher) {
-                sortSearchResults(items, sortOrder) to items.mapTo(HashSet()) { it.path }
-            }
-            if (generation != listRequestGeneration) return@launch
-            _uiState.update {
-                val selection = it.selectedFiles.filterTo(mutableSetOf()) { file -> file.absolutePath in survivingPaths }
-                it.copy(
-                    items = sorted,
-                    filteredItems = visibleItems(sorted, it),
-                    selectedFiles = selection,
-                    isSelectionMode = selection.isNotEmpty(),
-                    isLoading = false,
-                    isRefreshing = false
-                )
+            try {
+                val items = storageRepository.queryCategory(category)
+                if (generation != listRequestGeneration) return@launch
+                val sortOrder = _uiState.value.sortOrder
+                val (sorted, survivingPaths) = withContext(ioDispatcher) {
+                    sortSearchResults(items, sortOrder) to items.mapTo(HashSet()) { it.path }
+                }
+                if (generation != listRequestGeneration) return@launch
+                _uiState.update {
+                    val selection = it.selectedFiles.filterTo(mutableSetOf()) { file -> file.absolutePath in survivingPaths }
+                    it.copy(
+                        items = sorted,
+                        filteredItems = visibleItems(sorted, it),
+                        selectedFiles = selection,
+                        isSelectionMode = selection.isNotEmpty(),
+                        isLoading = false,
+                        isRefreshing = false
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == listRequestGeneration) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            userMessage = UserMessages.readFailure("FileManager", e)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1116,30 +1156,38 @@ class FileManagerViewModel(
     fun inspectItem(file: File) {
         val generation = ++inspectGeneration
         viewModelScope.launch {
-            val (props, checksum) = withContext(ioDispatcher) {
-                val props = if (file.isDirectory) {
-                    storageRepository.getFolderProperties(file)
-                } else {
-                    FolderProperties(
-                        file = file,
-                        totalSizeBytes = file.length(),
-                        totalFilesCount = 1,
-                        totalFoldersCount = 0,
-                        isReadable = file.canRead(),
-                        isWritable = file.canWrite()
+            try {
+                val (props, checksum) = withContext(ioDispatcher) {
+                    val props = if (file.isDirectory) {
+                        storageRepository.getFolderProperties(file)
+                    } else {
+                        FolderProperties(
+                            file = file,
+                            totalSizeBytes = file.length(),
+                            totalFilesCount = 1,
+                            totalFoldersCount = 0,
+                            isReadable = file.canRead(),
+                            isWritable = file.canWrite()
+                        )
+                    }
+                    val checksum = if (!file.isDirectory && file.length() < 250_000_000L) {
+                        storageRepository.calculateHash(file, "SHA-256")
+                    } else null
+                    props to checksum
+                }
+                if (generation != inspectGeneration) return@launch
+                _uiState.update {
+                    it.copy(
+                        selectedProperties = props,
+                        calculatedChecksum = checksum
                     )
                 }
-                val checksum = if (!file.isDirectory && file.length() < 250_000_000L) {
-                    storageRepository.calculateHash(file, "SHA-256")
-                } else null
-                props to checksum
-            }
-            if (generation != inspectGeneration) return@launch
-            _uiState.update {
-                it.copy(
-                    selectedProperties = props,
-                    calculatedChecksum = checksum
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == inspectGeneration) {
+                    _uiState.update { it.copy(userMessage = UserMessages.readFailure("FileManager", e)) }
+                }
             }
         }
     }
