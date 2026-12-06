@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -206,14 +207,14 @@ internal fun PageItemView(
             .onGloballyPositioned { coordinates ->
                 pageLayoutCoordinates = coordinates
                 val root = coordinates.findRootCoordinates()
-                val pageInWindow = coordinates.boundsInWindow()
-                val windowRect = Rect(0f, 0f, root.size.width.toFloat(), root.size.height.toFloat())
-                val overlap = pageInWindow.intersect(windowRect)
-                if (overlap.width > 0f && overlap.height > 0f && pageInWindow.width > 0f && pageInWindow.height > 0f) {
-                    val relL = ((overlap.left - pageInWindow.left) / pageInWindow.width).coerceIn(0f, 1f)
-                    val relT = ((overlap.top - pageInWindow.top) / pageInWindow.height).coerceIn(0f, 1f)
-                    val relR = ((overlap.right - pageInWindow.left) / pageInWindow.width).coerceIn(0f, 1f)
-                    val relB = ((overlap.bottom - pageInWindow.top) / pageInWindow.height).coerceIn(0f, 1f)
+                val pageInRoot = coordinates.boundsInRoot()
+                val rootRect = Rect(0f, 0f, root.size.width.toFloat(), root.size.height.toFloat())
+                val overlap = pageInRoot.intersect(rootRect)
+                if (overlap.width > 0f && overlap.height > 0f && pageInRoot.width > 0f && pageInRoot.height > 0f) {
+                    val relL = ((overlap.left - pageInRoot.left) / pageInRoot.width).coerceIn(0f, 1f)
+                    val relT = ((overlap.top - pageInRoot.top) / pageInRoot.height).coerceIn(0f, 1f)
+                    val relR = ((overlap.right - pageInRoot.left) / pageInRoot.width).coerceIn(0f, 1f)
+                    val relB = ((overlap.bottom - pageInRoot.top) / pageInRoot.height).coerceIn(0f, 1f)
                     visibleRegion = RectF(relL, relT, relR, relB)
                 } else {
                     visibleRegion = null

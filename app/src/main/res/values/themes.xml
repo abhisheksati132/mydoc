@@ -1,10 +1,12 @@
 <resources>
-    <style name="Theme.MyDoc" parent="android:Theme.Material.NoActionBar">
+    <style name="Base.Theme.MyDoc" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">@color/app_window_background</item>
     </style>
+
+    <style name="Theme.MyDoc" parent="Base.Theme.MyDoc" />
 
     <!-- Starting theme. The system draws this before the process is ready, so it is the
          only place the brand mark can appear; Theme.MyDoc takes over at postSplashScreenTheme. -->

@@ -3,9 +3,8 @@ package com.abhisheksati.mydoc.designsystem.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -20,6 +19,8 @@ import com.abhisheksati.mydoc.designsystem.tokens.AppTheme
 @Composable
 fun SealMark(modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
+    val foldPath = remember { Path() }
+    val mPath = remember { Path() }
     Canvas(modifier = modifier) {
         val corner = size.minDimension * 0.19f
         drawRoundRect(
@@ -28,12 +29,11 @@ fun SealMark(modifier: Modifier = Modifier) {
         )
         // Folded corner: a darker wedge of the same plate.
         val fold = size.minDimension * 0.21f
-        val foldPath = Path().apply {
-            moveTo(size.width - fold, 0f)
-            lineTo(size.width, fold)
-            lineTo(size.width - fold, fold)
-            close()
-        }
+        foldPath.reset()
+        foldPath.moveTo(size.width - fold, 0f)
+        foldPath.lineTo(size.width, fold)
+        foldPath.lineTo(size.width - fold, fold)
+        foldPath.close()
         drawPath(foldPath, color = Color.Black.copy(alpha = 0.14f))
 
         // The M, struck in the paper tone.
@@ -43,13 +43,12 @@ fun SealMark(modifier: Modifier = Modifier) {
         val top = size.height * 0.31f
         val bottom = size.height * 0.69f
         val mid = size.height * 0.54f
-        val mPath = Path().apply {
-            moveTo(left, bottom)
-            lineTo(left, top)
-            lineTo(size.width / 2f, mid)
-            lineTo(right, top)
-            lineTo(right, bottom)
-        }
+        mPath.reset()
+        mPath.moveTo(left, bottom)
+        mPath.lineTo(left, top)
+        mPath.lineTo(size.width / 2f, mid)
+        mPath.lineTo(right, top)
+        mPath.lineTo(right, bottom)
         drawPath(
             path = mPath,
             // The M reads as negative space: it shows the surface behind the seal.

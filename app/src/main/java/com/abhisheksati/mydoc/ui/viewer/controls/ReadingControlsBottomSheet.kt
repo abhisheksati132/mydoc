@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -363,13 +364,15 @@ fun ReadingControlsBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = AppSpacing.minTouchTarget)
-                    .clickable {
-                        onKeepScreenOnChange(!isKeepScreenOn)
-                    },
+                    .toggleable(
+                        value = isKeepScreenOn,
+                        role = androidx.compose.ui.semantics.Role.Switch,
+                        onValueChange = onKeepScreenOnChange
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.appearance_keep_awake),
                         style = MaterialTheme.typography.bodyLarge
@@ -382,9 +385,7 @@ fun ReadingControlsBottomSheet(
                 }
                 Switch(
                     checked = isKeepScreenOn,
-                    onCheckedChange = {
-                        onKeepScreenOnChange(it)
-                    },
+                    onCheckedChange = null,
                 )
             }
 

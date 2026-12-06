@@ -145,6 +145,7 @@ class StorageCleanerManager(
         var unreadableSkips = 0
 
         val canonicalRoot = try { rootDir.canonicalFile.canonicalPath } catch (_: Exception) { rootDir.absolutePath }
+        val rootPrefix = if (canonicalRoot.endsWith(File.separator)) canonicalRoot else canonicalRoot + File.separator
 
         fun walk(dir: File) {
             if (outOfBudget) return
@@ -153,7 +154,7 @@ class StorageCleanerManager(
                 return
             }
             val canonicalDir = try { dir.canonicalFile.canonicalPath } catch (_: Exception) { null } ?: return
-            if (!canonicalDir.startsWith(canonicalRoot + File.separator) && canonicalDir != canonicalRoot) {
+            if (!canonicalDir.startsWith(rootPrefix) && canonicalDir != canonicalRoot) {
                 return
             }
             if (fileCount + dirCount >= maxEntries || android.os.SystemClock.elapsedRealtime() > deadline) {
@@ -181,17 +182,18 @@ class StorageCleanerManager(
                 }
                 if (outOfBudget) break
                 val canonicalEntry = try { entry.canonicalFile.canonicalPath } catch (_: Exception) { null } ?: continue
-                if (!canonicalEntry.startsWith(canonicalRoot + File.separator) && canonicalEntry != canonicalRoot) {
+                if (!canonicalEntry.startsWith(rootPrefix) && canonicalEntry != canonicalRoot) {
                     continue
                 }
 
                 if (entry.isDirectory) {
+                    if (isProtectedDirectory(entry)) {
+                        continue
+                    }
                     val subEntries = try { entry.listFiles() } catch (_: Exception) { null }
                     if (subEntries != null && subEntries.isEmpty()) {
-                        if (!isProtectedDirectory(entry)) {
-                            emptyFolders.add(entry)
-                        }
-                    } else {
+                        emptyFolders.add(entry)
+                    } else if (subEntries != null) {
                         walk(entry)
                     }
                 } else if (entry.isFile) {
@@ -340,6 +342,7 @@ private fun sha256OrNull(file: File): String? {
             val buffer = ByteArray(64 * 1024)
             var bytesRead: Int
             while (fis.read(buffer).also { bytesRead = it } != -1) {
+                if (Thread.currentThread().isInterrupted) return null
                 digest.update(buffer, 0, bytesRead)
             }
         }

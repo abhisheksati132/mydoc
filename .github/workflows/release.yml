@@ -12,6 +12,10 @@ on:
         description: 'Release tag (optional, e.g. v1.4.0)'
         required: false
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
   actions: read
@@ -420,7 +424,7 @@ jobs:
             echo "## last kernel messages"
             sudo dmesg -T 2>/dev/null | tail -n 120 || echo "dmesg unavailable"
             echo "## emulator logs"
-            find "$HOME/.android/avd" -maxdepth 2 -name '*.log' -o -maxdepth 2 -name 'config.ini' \
+            find "$HOME/.android/avd" -maxdepth 2 \( -name '*.log' -o -name 'config.ini' \) \
               -print 2>/dev/null | head -20 || true
           } > emulator-diagnostics.txt 2>&1
           tail -n 60 emulator-diagnostics.txt

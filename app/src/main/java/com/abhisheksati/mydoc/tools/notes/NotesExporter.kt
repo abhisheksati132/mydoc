@@ -45,40 +45,43 @@ object NotesExporter {
 
     fun writePdf(context: Context, documentName: String, highlights: List<HighlightEntity>): File {
         val document = PdfDocument()
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val writer = PageWriter(document, paint)
-        writer.heading("Notes — $documentName", 20f)
-        writer.body(
-            "Exported ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date())} · ${highlights.size} highlight(s)",
-            10f,
-            Color.GRAY
-        )
-        if (highlights.isEmpty()) {
-            writer.body("No highlights saved yet.", 12f, Color.DKGRAY)
-        } else {
-            var lastPage = -1
-            for (highlight in highlights) {
-                if (highlight.pageIndex != lastPage) {
-                    lastPage = highlight.pageIndex
-                    writer.heading("Page ${highlight.pageIndex + 1}", 14f)
-                }
-                highlight.text.lines().forEach { line -> writer.body("  $line", 11f, Color.BLACK) }
-                highlight.note?.takeIf { it.isNotBlank() }?.let { note ->
-                    writer.body("Note: $note", 10f, Color.DKGRAY)
-                }
-                writer.spacer(8f)
-            }
-        }
-        val file = outputFile(context, documentName, "pdf")
-        // PdfDocument holds native page buffers; an I/O failure (full disk, revoked path)
-        // must not skip their release.
+        var targetFile: File? = null
         try {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val writer = PageWriter(document, paint)
+            writer.heading("Notes — $documentName", 20f)
+            writer.body(
+                "Exported ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date())} · ${highlights.size} highlight(s)",
+                10f,
+                Color.GRAY
+            )
+            if (highlights.isEmpty()) {
+                writer.body("No highlights saved yet.", 12f, Color.DKGRAY)
+            } else {
+                var lastPage = -1
+                for (highlight in highlights) {
+                    if (highlight.pageIndex != lastPage) {
+                        lastPage = highlight.pageIndex
+                        writer.heading("Page ${highlight.pageIndex + 1}", 14f)
+                    }
+                    highlight.text.lines().forEach { line -> writer.body("  $line", 11f, Color.BLACK) }
+                    highlight.note?.takeIf { it.isNotBlank() }?.let { note ->
+                        writer.body("Note: $note", 10f, Color.DKGRAY)
+                    }
+                    writer.spacer(8f)
+                }
+            }
+            val file = outputFile(context, documentName, "pdf")
+            targetFile = file
             writer.finish()
             file.outputStream().use { document.writeTo(it) }
+            return file
+        } catch (t: Throwable) {
+            runCatching { targetFile?.delete() }
+            throw t
         } finally {
             document.close()
         }
-        return file
     }
 
     private fun outputFile(context: Context, documentName: String, extension: String): File {

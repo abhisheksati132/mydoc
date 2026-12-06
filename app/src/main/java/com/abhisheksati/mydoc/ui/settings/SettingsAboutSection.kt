@@ -93,7 +93,12 @@ fun SettingsAboutSection(
             }
         )
     }
-    var crashReport by remember { mutableStateOf(CrashLog.read(context)) }
+    var crashReport by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(context) {
+        crashReport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { CrashLog.read(context) }.getOrNull()
+        }
+    }
     var showCrashReport by rememberSaveable { mutableStateOf(false) }
     val crashReportTitle = stringResource(R.string.settings_crash_report_title)
     val report = crashReport
@@ -273,7 +278,7 @@ fun SettingsAboutSection(
                     onAction = {
                         if (!updateManager.installerHelper.canInstallUnknownApps()) {
                             val intent = updateManager.installerHelper.createManageUnknownAppSourcesIntent()
-                            context.startActivity(intent)
+                            runCatching { context.startActivity(intent) }
                         } else {
                             updateManager.install(state.apkFile)
                         }

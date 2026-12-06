@@ -25,10 +25,14 @@ object EngineXml {
         }
         if (platform != null) {
             runCatching { platform.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false) }
+            runCatching { platform.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
             return platform
         }
         return XmlPullParserFactory.newInstance()
-            .apply { isNamespaceAware = false }
+            .apply {
+                isNamespaceAware = false
+                runCatching { setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
+            }
             .newPullParser()
     }
 

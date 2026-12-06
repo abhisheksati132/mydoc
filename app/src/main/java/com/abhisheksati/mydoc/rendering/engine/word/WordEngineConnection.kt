@@ -102,9 +102,18 @@ internal object WordEngineConnection {
                             })
                         }.onFailure { fail() }
                     }
-                    override fun onServiceDisconnected(name: ComponentName) = fail()
-                    override fun onNullBinding(name: ComponentName) = fail()
-                    override fun onBindingDied(name: ComponentName) = fail()
+                    override fun onServiceDisconnected(name: ComponentName) {
+                        unbind()
+                        fail()
+                    }
+                    override fun onNullBinding(name: ComponentName) {
+                        unbind()
+                        fail()
+                    }
+                    override fun onBindingDied(name: ComponentName) {
+                        unbind()
+                        fail()
+                    }
                 }
                 continuation.invokeOnCancellation {
                     finished.set(true)
@@ -121,7 +130,7 @@ internal object WordEngineConnection {
             }
         } finally {
             finished.set(true)
-            // Keep the service process (and its initialised LibreOffice core) warm between opens.
+            // Keep the service process only if binding succeeded and did not die/unbind during the call.
             if (bound.get()) handOverToKeepAlive(connection) { unbind() } else unbind()
             sourceFd.close()
             outputFd.close()

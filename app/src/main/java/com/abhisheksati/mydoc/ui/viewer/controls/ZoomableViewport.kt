@@ -245,16 +245,30 @@ fun ZoomableViewport(
                         // Fling inertia on lift
                         val velocity = velocityTracker.calculateVelocity()
                         motionJob = coroutineScope.launch {
-                            if ((isContinuous || isDualPage) && latestOnVerticalScroll != null) {
-                                var previous = 0f
-                                Animatable(0f).animateDecay(velocity.y, exponentialDecay()) {
-                                    val delta = value - previous
-                                    previous = value
-                                    val consumed = latestOnVerticalScroll?.invoke(-delta / zoomState.scale) ?: 0f
-                                    val remaining = ZoomMath.remainingVerticalPan(delta, consumed, zoomState.scale)
-                                    zoomState.updateScaleAndOffset(
-                                        zoomState.scale, zoomState.offset + Offset(0f, remaining)
-                                    )
+                            if ((isContinuous || isDualPage) && (latestOnVerticalScroll != null || latestOnHorizontalScroll != null)) {
+                                launch {
+                                    var prevY = 0f
+                                    Animatable(0f).animateDecay(velocity.y, exponentialDecay()) {
+                                        val delta = value - prevY
+                                        prevY = value
+                                        val consumed = latestOnVerticalScroll?.invoke(-delta / zoomState.scale) ?: 0f
+                                        val remaining = ZoomMath.remainingVerticalPan(delta, consumed, zoomState.scale)
+                                        zoomState.updateScaleAndOffset(
+                                            zoomState.scale, zoomState.offset + Offset(0f, remaining)
+                                        )
+                                    }
+                                }
+                                launch {
+                                    var prevX = 0f
+                                    Animatable(0f).animateDecay(velocity.x, exponentialDecay()) {
+                                        val delta = value - prevX
+                                        prevX = value
+                                        val consumed = latestOnHorizontalScroll?.invoke(-delta / zoomState.scale) ?: 0f
+                                        val remaining = ZoomMath.remainingVerticalPan(delta, consumed, zoomState.scale)
+                                        zoomState.updateScaleAndOffset(
+                                            zoomState.scale, zoomState.offset + Offset(remaining, 0f)
+                                        )
+                                    }
                                 }
                             } else {
                                 zoomState.fling(Offset(velocity.x, velocity.y))

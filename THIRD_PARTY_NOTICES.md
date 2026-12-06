@@ -110,6 +110,10 @@ it as well.
   own `LICENSE` files
 - **Use**: Language runtime, coroutines, serialization of persisted state.
 
+### 11. Bouncy Castle & ProfileInstaller
+- **Bouncy Castle** (`org.bouncycastle:*`) — **MIT License** — Cryptographic primitives supporting signed/encrypted PDF and archive operations.
+- **AndroidX ProfileInstaller** (`androidx.profileinstaller:profileinstaller`) — **Apache License, Version 2.0** — Baseline profile installation for AOT startup optimization.
+
 ---
 
 ## Fonts
@@ -121,7 +125,6 @@ inside the APK.
 
 | Font | Resource | Copyright | Licence text |
 |---|---|---|---|
-| Fraunces | `fraunces.ttf` | © 2018 The Fraunces Project Authors | `licences/fraunces.OFL.txt` |
 | Inter | `inter.ttf` | © 2020 The Inter Project Authors | `licences/inter.OFL.txt` |
 | JetBrains Mono | `jetbrains_mono.ttf` | © 2020 The JetBrains Mono Project Authors | `licences/jetbrains-mono.OFL.txt` |
 

@@ -100,8 +100,12 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
                     inputUris = uris,
                     options = options,
                     onProgress = { progress ->
-                        if (executionGeneration.get() == generation) {
-                            _executionState.value = ToolExecutionUiState.Running(progress)
+                        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                            if (executionGeneration.get() == generation &&
+                                _executionState.value is ToolExecutionUiState.Running
+                            ) {
+                                _executionState.value = ToolExecutionUiState.Running(progress)
+                            }
                         }
                     }
                 )

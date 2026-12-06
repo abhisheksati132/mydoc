@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
@@ -149,6 +150,10 @@ class HomeViewModel(
         val heroUri = state.continueItems.firstOrNull()?.uri
         _selectedRecentUris.update { pruneRecentSelection(it, state.recentLibraryItems, heroUri) }
     }.flowOn(Dispatchers.Default)
+     .catch { error ->
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        _errorFlow.value = error.localizedMessage ?: "Unable to load home items"
+    }
      .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -185,12 +190,13 @@ class HomeViewModel(
 
     fun removeFromRecents(documents: List<DocumentFile>) {
         if (documents.isEmpty()) return
+        val removedUris = documents.mapTo(HashSet()) { it.uri }
         viewModelScope.launch {
             documents.forEach {
                 repository.removeFromRecents(it.uri)
                 libraryRepository.removeMediaPlayback(it.uri)
             }
-            clearRecentSelection()
+            _selectedRecentUris.update { it - removedUris }
         }
     }
 
@@ -207,6 +213,7 @@ class HomeViewModel(
 
     fun removeLibraryItemsFromRecents(items: List<LibraryItem>) {
         if (items.isEmpty()) return
+        val removedUris = items.mapTo(HashSet()) { it.uri }
         viewModelScope.launch {
             items.forEach { item ->
                 if (item.kind == MediaKind.DOCUMENT) {
@@ -215,7 +222,7 @@ class HomeViewModel(
                     libraryRepository.removeMediaPlayback(item.uri)
                 }
             }
-            clearRecentSelection()
+            _selectedRecentUris.update { it - removedUris }
         }
     }
 

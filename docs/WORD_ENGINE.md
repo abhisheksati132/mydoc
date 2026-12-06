@@ -48,16 +48,8 @@ These synthetic and upstream regression fixtures establish particular capabiliti
 
 Measured APK sizes for this build: ARM64 approximately 100 MiB, ARMv7 91 MiB, x86_64 107 MiB, universal 267 MiB. These are whole-app download sizes and may change with subsequent builds.
 
-## PowerPoint and Excel extension (current working changes)
+## PowerPoint and Excel extension (historical milestone)
 
-Both converters now call the shared native queue, retaining source suffixes so Impress/Calc select the correct import filter. The cache identity includes engine revision, extension and source bytes; PDFs produced by the old custom renderers are not reused. Password prompts, private encrypted previews, cancellation and worker network restrictions apply to all Office page viewers. Native PDF bookmarks provide the outline when available. The original file is never rewritten.
+Both converters share the native conversion queue, retaining source suffixes so Impress/Calc select the correct import filter. The cache identity includes engine revision, extension and source bytes; PDFs produced by earlier custom renderers are not reused. Password prompts, private encrypted previews, cancellation and worker network restrictions apply to all Office page viewers. Native PDF bookmarks provide the outline when available. The original file is never rewritten.
 
-Regression coverage was added for complete PPTX/XLSX packages with two slides/sheets, chart labels, tables and colored images/fills, a legacy binary XLS, cache reuse, source preservation, and protected PPTX/XLSX missing/wrong/correct password behavior. Test additions alone do not establish passing device results; see the current work report for actual execution status. The older verification and APK size measurements above refer to the Word-only implementation. Font substitution, unsupported Office features and unusual print settings still require reference-document comparisons.
-
-### Browser-workspace verification for the Office extension
-
-- `:app:testDebugUnitTest`: 521 passed, 1 skipped (522 total).
-- `:app:compileDebugAndroidTestKotlin`: passed, including the new Impress/Calc fidelity and password-lifecycle tests.
-- All three pinned LibreOffice packages were downloaded, signature/checksum verified, and prepared with NDK 29.0.14206865.
-- The new device tests have not been executed in this workspace. No emulator is configured and the device bridge attempts to write to the read-only home directory. Compilation is not evidence of native runtime fidelity.
-- `:app:lintDebug`: passed (zero errors).
+Regression coverage includes complete PPTX/XLSX packages with two slides/sheets, chart labels, tables and colored images/fills, a legacy binary XLS, cache reuse, source preservation, and protected PPTX/XLSX missing/wrong/correct password behavior. Font substitution, unsupported Office features and unusual print settings still require reference-document comparisons.

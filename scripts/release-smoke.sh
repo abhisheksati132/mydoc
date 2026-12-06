@@ -43,9 +43,10 @@ for APK in "${APPS[@]}"; do
     adb logcat -d -v brief | tail -n 200
     exit 1
   fi
-  if adb logcat -d -v brief | grep -q "FATAL EXCEPTION"; then
-    echo "ERROR: the release build of $NAME crashed on launch."
-    adb logcat -d -v brief | grep -A 30 "FATAL EXCEPTION" | head -n 60
+  LOG_DUMP="$(adb logcat -d -v brief)"
+  if echo "$LOG_DUMP" | grep -E -q "FATAL EXCEPTION.*${PACKAGE}|Fatal signal|SIGSEGV|SIGABRT|ANR in ${PACKAGE}"; then
+    echo "ERROR: the release build of $NAME crashed or ANR'd on launch."
+    echo "$LOG_DUMP" | grep -E -A 30 "FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|ANR in ${PACKAGE}" | head -n 60
     exit 1
   fi
 

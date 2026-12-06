@@ -87,7 +87,19 @@ object OfficeEngineManager {
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "mydoc-android-updater")
             check(connection.responseCode == HttpURLConnection.HTTP_OK) { "Office engine metadata is unavailable" }
-            val release = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            val jsonText = connection.inputStream.use { input ->
+                val maxBytes = 1024 * 1024
+                val buffer = ByteArray(8192)
+                val out = java.io.ByteArrayOutputStream()
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    check(out.size() + read <= maxBytes) { "Office engine release metadata exceeds 1 MB limit" }
+                    out.write(buffer, 0, read)
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+            val release = JSONObject(jsonText)
             check(release.getString("tag_name") == tag && !release.getBoolean("draft"))
             val assets = release.getJSONArray("assets")
             for (index in 0 until assets.length()) {

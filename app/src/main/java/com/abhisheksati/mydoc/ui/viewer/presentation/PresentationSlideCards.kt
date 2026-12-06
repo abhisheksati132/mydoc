@@ -496,6 +496,7 @@ fun HighlightableText(
         }
         Text(
             text = annotated,
+            color = color,
             fontSize = fontSize,
             fontWeight = fontWeight,
             fontStyle = fontStyle,

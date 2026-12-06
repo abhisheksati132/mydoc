@@ -18,11 +18,15 @@ class WordEngineService : Service() {
         if (request.what == CANCEL && activeId == id) {
             android.os.Process.killProcess(android.os.Process.myPid())
         } else if (request.what == CONVERT) {
-            val reply = request.replyTo ?: return@Handler true
             @Suppress("DEPRECATION")
             val input = request.data.getParcelable<ParcelFileDescriptor>("input")
             @Suppress("DEPRECATION")
             val output = request.data.getParcelable<ParcelFileDescriptor>("output")
+            val reply = request.replyTo ?: run {
+                runCatching { input?.close() }
+                runCatching { output?.close() }
+                return@Handler true
+            }
             if (!busy.compareAndSet(false, true)) {
                 runCatching { input?.close() }
                 runCatching { output?.close() }

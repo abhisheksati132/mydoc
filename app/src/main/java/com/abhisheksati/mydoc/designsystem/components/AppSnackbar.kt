@@ -76,7 +76,7 @@ fun AppSnackbarHost(modifier: Modifier = Modifier) {
                     start = AppSpacing.medium,
                     end = AppSpacing.medium,
                     top = AppSpacing.medium,
-                    bottom = AppSpacing.navBarHeight + AppSpacing.medium
+                    bottom = LocalFloatingChromeInset.current + AppSpacing.small
                 )
         )
     }

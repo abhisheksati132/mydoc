@@ -39,7 +39,7 @@ object CrashLog {
     private fun write(context: Context, thread: Thread, error: Throwable) {
         val trace = StringWriter().also { writer ->
             PrintWriter(writer).use { printer -> error.printStackTrace(printer) }
-        }.toString()
+        }.toString().let(::redactSensitivePaths)
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val report = buildString {
             appendLine("MyDoc ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
@@ -53,6 +53,11 @@ object CrashLog {
         file.parentFile?.mkdirs()
         file.writeText(report)
     }
+
+    private fun redactSensitivePaths(trace: String): String =
+        trace
+            .replace(Regex("(content|file)://[^\\s\\)\\]:,]+"), "$1://<redacted>")
+            .replace(Regex("/(?:storage|sdcard|data/user|data/data|mnt)[^\\s\\)\\]:,]+"), "<path-redacted>")
 
     private fun file(context: Context) =
         File(context.filesDir, DIR_NAME).resolve(FILE_NAME)

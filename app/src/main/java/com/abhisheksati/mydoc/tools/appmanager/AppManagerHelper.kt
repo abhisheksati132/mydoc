@@ -119,7 +119,7 @@ class AppManagerHelper(private val context: Context) {
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 "MyDoc/ExtractedAPKs"
             )
-            val targetDir = if (primaryDir.exists() || primaryDir.mkdirs()) {
+            val targetDir = if ((primaryDir.exists() || primaryDir.mkdirs()) && primaryDir.canWrite()) {
                 primaryDir
             } else {
                 File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "ExtractedAPKs").apply { mkdirs() }
@@ -129,7 +129,8 @@ class AppManagerHelper(private val context: Context) {
             val sanitizedVersion = app.versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             // The package is part of the name: two installations can share a label and version
             // (a patch, a beta channel) and used to collide on one export path.
-            val baseName = "${sanitizedName}_${app.packageName.replace('.', '_')}_v$sanitizedVersion"
+            val rawBaseName = "${sanitizedName}_${app.packageName.replace('.', '_')}_v$sanitizedVersion"
+            val baseName = rawBaseName.take(120).ifBlank { "extracted_app" }
             if (app.isSplitApk && app.splitApkFiles.isNotEmpty()) {
                 val allApks = listOf(app.apkFile) + app.splitApkFiles
                 for (apk in allApks) {

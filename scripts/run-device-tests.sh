@@ -14,7 +14,12 @@ if [[ ! "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]] ||
     exit 1
 fi
 ./gradlew :office-engine:assembleDebug --stacktrace
-adb install -r office-engine/build/outputs/apk/debug/office-engine-x86_64-debug.apk
+DEVICE_ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+case "$DEVICE_ABI" in
+    arm64-v8a|x86_64) OFFICE_APK="office-engine/build/outputs/apk/debug/office-engine-${DEVICE_ABI}-debug.apk" ;;
+    *) OFFICE_APK="office-engine/build/outputs/apk/debug/office-engine-universal-debug.apk" ;;
+esac
+adb install -r "$OFFICE_APK"
 # The Google APIs image's first-boot setup helper can display an unrelated ANR over test UI.
 adb shell settings put global device_provisioned 1
 adb shell settings put secure user_setup_complete 1

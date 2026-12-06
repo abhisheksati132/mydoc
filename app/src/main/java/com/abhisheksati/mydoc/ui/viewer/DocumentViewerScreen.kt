@@ -169,7 +169,11 @@ fun DocumentViewerScreen(
                     WordViewerScreen(
                         document = document,
                         onBackClick = {
-                            if (isWordReflowActive) isWordReflowActive = false else onBackClick()
+                            if (isWordReflowActive && !viewerState.needsReflowFallback) {
+                                isWordReflowActive = false
+                            } else {
+                                onBackClick()
+                            }
                         },
                         onShareClick = onShareClick,
                         onSwipeToNextDocument = onSwipeToNextDocument,

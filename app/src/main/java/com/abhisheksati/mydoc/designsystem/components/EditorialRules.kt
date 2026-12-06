@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.abhisheksati.mydoc.designsystem.animation.pressScaleEffect
@@ -74,7 +76,9 @@ fun AppSectionHeader(
                 text = title,
                 style = typography.heading,
                 color = colors.ink,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
             )
             action?.invoke()
         }
@@ -110,9 +114,9 @@ fun EditorialAction(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .pressScaleEffect(onClick = onClick)
             .clip(AppRadius.pillShape)
             .background(colors.accent.copy(alpha = 0.14f))
-            .pressScaleEffect(onClick = onClick)
             .padding(horizontal = AppSpacing.small + 4.dp, vertical = AppSpacing.small),
         contentAlignment = Alignment.Center
     ) {

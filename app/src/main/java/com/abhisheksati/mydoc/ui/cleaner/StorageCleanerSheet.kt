@@ -158,6 +158,7 @@ fun StorageCleanerScreen(
     }
     val hasSelection = selectedFiles.isNotEmpty() || selectedEmptyDirs.isNotEmpty()
 
+    androidx.activity.compose.BackHandler(enabled = isCleaning) {}
     if(showDuplicateReview) DuplicateReview(res.duplicateGroups,duplicateKeepers,
         onKeep={checksum,path ->
             duplicateKeepers=if(path==null) duplicateKeepers-checksum else duplicateKeepers+(checksum to path)
@@ -174,7 +175,7 @@ fun StorageCleanerScreen(
             com.abhisheksati.mydoc.designsystem.components.AppTopBar(
                 title = stringResource(R.string.cleaner_title),
                 subtitle = stringResource(R.string.cleaner_subtitle),
-                onBack = onDismiss,
+                onBack = { if (!isCleaning) onDismiss() },
                 actions = {
                     if (!isScanning && !isCleaning) TextButton(onClick = { scanAttempt++ }) {
                         Text(stringResource(R.string.cleaner_rescan))
@@ -480,7 +481,10 @@ fun StorageCleanerScreen(
                                     subtitle = stringResource(R.string.cleaner_dup_subtitle, res.duplicateGroups.size, StorageVolume.formatBytes(res.duplicateGroups.sumOf { it.wastedBytes })),
                                     icon = Icons.Outlined.CopyAll,
                                     checked = cleanDuplicates,
-                                    onCheckedChange = { cleanDuplicates = it },
+                                    onCheckedChange = {
+                                        if (it && duplicateKeepers.isEmpty()) showDuplicateReview = true
+                                        else cleanDuplicates = it
+                                    },
                                     badgeColor = colors.warning,
                                     canExpand = true,
                                     isExpanded = expandDuplicates,

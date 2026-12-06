@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -499,6 +500,7 @@ private fun RecentPaperCard(
                 if (isSelectionMode) {
                     role = Role.Checkbox
                     selected = isSelected
+                    toggleableState = androidx.compose.ui.state.ToggleableState(isSelected)
                 }
             }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)

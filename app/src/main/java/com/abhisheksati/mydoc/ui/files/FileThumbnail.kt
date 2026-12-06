@@ -510,8 +510,8 @@ private fun renderFirstPage(file: File): Bitmap? {
     } catch (_: Throwable) {
         return null
     } finally {
-        renderer?.close()
-        pfd?.close()
+        runCatching { renderer?.close() }
+        runCatching { pfd?.close() }
     }
 }
 
@@ -578,13 +578,28 @@ private fun findLibraryPdf(context: Context, item: LibraryItem): File? {
         ?.let { return it }
 
     val dir = File(context.cacheDir, "files_thumbs").apply { mkdirs() }
-    val target = File(dir, "$key.pdf")
+    val versionedKey = "${key}_${item.sizeBytes}_${item.lastModified}"
+    val target = File(dir, "$versionedKey.pdf")
     if (target.exists() && target.length() > 0L) return target
+    // Prune older cached PDF copies for this URI or excess files over 64 MiB.
+    dir.listFiles()?.forEach { existing ->
+        if (existing.name.startsWith("${key}_") && existing.name != target.name) existing.delete()
+    }
+    val cachedTotal = dir.listFiles()?.sumOf { it.length() } ?: 0L
+    if (cachedTotal > 64L * 1024 * 1024) {
+        var remaining = cachedTotal
+        dir.listFiles()?.sortedBy { it.lastModified() }?.forEach { stale ->
+            if (remaining > 48L * 1024 * 1024) {
+                remaining -= stale.length()
+                stale.delete()
+            }
+        }
+    }
     // A 44 dp tile is not worth staging a whole scanned PDF into cache for.
     if (item.sizeBytes > MAX_THUMBNAIL_COPY_BYTES) return null
     val stream = DocumentStreamResolver.openStream(context, Uri.parse(item.uri))
         ?: return null
-    val tmp = File(dir, "$key.${java.util.UUID.randomUUID()}.tmp")
+    val tmp = File(dir, "$versionedKey.${java.util.UUID.randomUUID()}.tmp")
     val ok = runCatching {
         stream.use { input -> tmp.outputStream().use { input.copyBounded(it, maxBytes = MAX_THUMBNAIL_COPY_BYTES) } }
         if (tmp.exists() && tmp.length() > 0L) {

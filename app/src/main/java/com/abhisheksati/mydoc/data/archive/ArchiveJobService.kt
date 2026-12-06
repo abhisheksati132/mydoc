@@ -24,9 +24,22 @@ class ArchiveJobService : Service() {
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(ID, notification)
         scope.launch {
+            var lastNotifyMs = 0L
+            var lastStatus: ArchiveJobStatus? = null
+            var lastId: String? = null
+            var lastPercent = -1
             jobs.state.collect { records ->
                 val current = records.firstOrNull { it.status == ArchiveJobStatus.RUNNING || it.status == ArchiveJobStatus.PAUSED }
-                getSystemService(NotificationManager::class.java).notify(ID, notification(current))
+                val now = android.os.SystemClock.elapsedRealtime()
+                val pct = current?.progress?.percent ?: -1
+                val changed = current?.id != lastId || current?.status != lastStatus || pct != lastPercent
+                if (changed && (current?.status != lastStatus || current?.id != lastId || now - lastNotifyMs >= 250L)) {
+                    lastNotifyMs = now
+                    lastStatus = current?.status
+                    lastId = current?.id
+                    lastPercent = pct
+                    getSystemService(NotificationManager::class.java).notify(ID, notification(current))
+                }
             }
         }
     }

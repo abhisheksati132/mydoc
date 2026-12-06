@@ -25,20 +25,30 @@ class ExplorerWorkspaceViewModel(
     val active = _active.asStateFlow()
     private val _secondary = MutableStateFlow(saved.get<Int>("secondary"))
     val secondary = _secondary.asStateFlow()
-    private val _focused = MutableStateFlow(_active.value)
+    private val _focused = MutableStateFlow(saved.get<Int>("focused") ?: _active.value)
     val focused = _focused.asStateFlow()
 
-    fun focus(id: Int) { if (id == _active.value || id == _secondary.value) _focused.value = id }
+    fun focus(id: Int) {
+        if (id == _active.value || id == _secondary.value) {
+            _focused.value = id
+            saved["focused"] = id
+        }
+    }
 
     init {
-        val ids = saved.get<IntArray>("ids")?.toList() ?: listOf(0)
+        val rawIds = saved.get<IntArray>("ids")?.toList().orEmpty()
+        val ids = if (rawIds.isEmpty()) listOf(0) else rawIds
         _tabs.value = ids.map { id ->
             val browser = if (id == 0) root else createBrowser(id)
             saved.get<String>("path$id")?.let { browser.startBrowsingStorage(File(it)) }
             ExplorerTab(id, browser).also(::observe)
         }
         if (_active.value !in ids) _active.value = ids.first()
-        if (_secondary.value !in ids) _secondary.value = null
+        if (_secondary.value !in ids || _secondary.value == _active.value) _secondary.value = null
+        if (_focused.value != _active.value && _focused.value != _secondary.value) {
+            _focused.value = _active.value
+        }
+        saved["focused"] = _focused.value
     }
 
     private fun createBrowser(id: Int): FileManagerViewModel {
@@ -83,6 +93,7 @@ class ExplorerWorkspaceViewModel(
     }
 
     fun close(id: Int) {
+        if (id == 0) return
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (_tabs.value.size == 1 || tab.browser.uiState.value.activeOperation != null) return
         observers.remove(id)?.cancel()
@@ -91,6 +102,9 @@ class ExplorerWorkspaceViewModel(
         saved.remove<String>("path$id")
         if (_secondary.value == id) _secondary.value = null
         if (_active.value == id) { _active.value = _tabs.value.first().id; _secondary.value = null }
+        if (_focused.value != _active.value && _focused.value != _secondary.value) {
+            _focused.value = _active.value
+        }
         persistSelection()
     }
 

@@ -146,6 +146,10 @@ class TtsPlaybackController internal constructor(
         awaiting?.cancel()
         awaiting = null
         currentUtteranceId = null
+        activePage = startPage
+        activeChunk = startChunk
+        pausedPage = startPage
+        pausedChunk = startChunk
         // Leave PAUSED before the job runs: the loop's pause check must only observe a pause
         // that lands after this point (including while the first page's text is loading).
         _playbackState.value = TtsPlaybackState.PLAYING

@@ -108,6 +108,7 @@ import com.abhisheksati.mydoc.tools.scan.filters.ScanFilter
 import com.abhisheksati.mydoc.tools.scan.filters.ScanFilterEngine
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -601,18 +602,14 @@ fun CameraScanSheet(
                                     .clickable {
                                         scope.launch(Dispatchers.IO) {
                                             try {
-                                                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                                BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
-                                                val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
-                                                var sampleSize = 1
-                                                while (maxDim / sampleSize > 2048) { sampleSize *= 2 }
-                                                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                                                val bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+                                                val bmp = decodeSampledScanBitmap(file, 2048)
                                                 if (bmp != null) {
                                                     withContext(Dispatchers.Main) {
                                                         editingPageForCrop = idx to bmp
                                                     }
                                                 }
+                                            } catch (e: CancellationException) {
+                                                throw e
                                             } catch (_: Exception) {}
                                         }
                                     }
@@ -810,11 +807,12 @@ fun CameraScanSheet(
                                             onScannedUris(uris)
                                         } else {
                                             isApplyingFilterAndSaving = true
+                                            val filesSnapshot = capturedFiles.toList()
                                             scope.launch(Dispatchers.IO) {
                                                 val stagedFiles = mutableListOf<File>()
                                                 try {
-                                                    for ((idx, file) in capturedFiles.withIndex()) {
-                                                        val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                                                    for ((idx, file) in filesSnapshot.withIndex()) {
+                                                        val bmp = decodeSampledScanBitmap(file, 2400)
                                                             ?: throw java.io.IOException("Cannot read captured page ${idx + 1}")
                                                         val filtered = ScanFilterEngine.applyFilter(bmp, selectedScanFilter)
                                                         val staged = File.createTempFile("filter_staged_${idx + 1}_", ".jpg", context.cacheDir)
@@ -836,7 +834,7 @@ fun CameraScanSheet(
                                                         }
                                                     }
                                                     for ((idx, staged) in stagedFiles.withIndex()) {
-                                                        val original = capturedFiles[idx]
+                                                        val original = filesSnapshot[idx]
                                                         if (!staged.renameTo(original)) {
                                                             staged.copyTo(original, overwrite = true)
                                                             staged.delete()
@@ -845,9 +843,14 @@ fun CameraScanSheet(
                                                     }
                                                     withContext(Dispatchers.Main) {
                                                         isApplyingFilterAndSaving = false
-                                                        val uris = capturedFiles.map { Uri.fromFile(it) }
+                                                        val uris = filesSnapshot.map { Uri.fromFile(it) }
                                                         onScannedUris(uris)
                                                     }
+                                                } catch (e: CancellationException) {
+                                                    for (staged in stagedFiles) {
+                                                        staged.delete()
+                                                    }
+                                                    throw e
                                                 } catch (e: Exception) {
                                                     for (staged in stagedFiles) {
                                                         staged.delete()
@@ -886,8 +889,19 @@ fun CameraScanSheet(
     }
 }
 
+private fun decodeSampledScanBitmap(file: File, maxDim: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val sample = editorImageSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+    return BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sample }
+    )
+}
+
 private fun cropToAspectRatio(file: File, targetRatio: Float) {
-    var original = BitmapFactory.decodeFile(file.absolutePath) ?: return
+    var original = decodeSampledScanBitmap(file, 2400) ?: return
     try {
         val exif = ExifInterface(file.absolutePath)
         val rotationDegrees = exif.rotationDegrees

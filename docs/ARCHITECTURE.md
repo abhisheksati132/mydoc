@@ -1,4 +1,4 @@
-# MyDoc System Architecture & Design Specification (v2.0.16)
+# MyDoc System Architecture & Design Specification (v2.2.0)
 
 ---
 
@@ -35,27 +35,28 @@ MyDoc is an offline-first Android document reader, file manager, and PDF toolkit
 
 ## 🧱 Module Architecture
 
-The project is structured into three Gradle modules:
+The project is structured into four Gradle modules:
 
 ```
-├── app/             # Main Android application (UI, ViewModels, Repositories, PDF Engine)
+├── app/             # Main Android application (UI, ViewModels, Repositories, PDF/Archive Engines)
 ├── lint-rules/      # Custom Android Lint checks (enforces accessible tap target descriptions)
-└── office-engine/   # Decoupled LibreOfficeKit worker (sandboxed companion application)
+├── office-engine/   # Decoupled LibreOfficeKit worker (sandboxed companion application)
+└── macrobenchmark/  # Release cold-startup and Compose frame-timing benchmarks
 ```
 
 ### Module Responsibilities
 
 1. **`:app` (Main Application)**:
-   - **UI & Presentation (`com.abhisheksati.mydoc.ui.*`)**: Declarative Compose components adhering to the *Ink & Seal* visual identity (Material 3 Expressive motion, Fraunces/Inter typography, and optional Haze liquid glass optics).
+   - **UI & Presentation (`com.abhisheksati.mydoc.ui.*`)**: Declarative Compose components adhering to the *Ink & Seal* visual identity (Material 3 Expressive motion, Inter/JetBrains Mono typography, and optional Haze liquid glass optics).
    - **ViewModels (`com.abhisheksati.mydoc.viewmodel.*`)**: Unidirectional data flow (UDF) powered by Kotlin Coroutines `StateFlow` and immutable UI state models.
-   - **Data Layer (`com.abhisheksati.mydoc.data.*`)**: Room SQLite database (`mydoc.db`), MediaStore queries, and resilient scoped filesystem operations.
+   - **Data Layer (`com.abhisheksati.mydoc.data.*`)**: Room SQLite database (`mydoc.db`), opt-in/opened-doc FTS4 search (`discovery.db`), MediaStore queries, 7-Zip/libarchive workspace (`NativeArchiveEngine`), and resilient scoped filesystem operations.
    - **PDF & Tools Engine (`com.abhisheksati.mydoc.tools.engine.*`)**: Modularized PDF manipulation engines (conversion, editing, optimization, page operations, security).
 
 2. **`:office-engine` (Companion Office Module)**:
    - Houses native LibreOfficeKit binaries (v26.2.6.3), fonts, and runtime assets.
-   - Runs in a dedicated worker process with seccomp filters blocking external socket connections.
-   - Communicates via local `AF_UNIX` IPC using caller signature verification.
-   - Keeps the core APK lean (~55 MB ARM64) while providing high-fidelity Office viewing.
+   - Runs as a separate optional APK under its own UID with seccomp filters blocking external socket connections.
+   - Communicates via Binder `Messenger` IPC using caller signature verification and passed `ParcelFileDescriptor` streams.
+   - Keeps the core APK leaner while providing high-fidelity Office layout conversions.
 
 3. **`:lint-rules` (Quality & Accessibility Lint)**:
    - Enforces design system and accessibility constraints (e.g., `UnlabeledTapTargetDetector` requiring `contentDescription` on icon-only tap targets).

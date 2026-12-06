@@ -3,16 +3,11 @@ package com.abhisheksati.mydoc.data.local
 // Migration tests require androidTest (on-device) for Room; see:
 // app/src/androidTest/java/com/abhisheksati/mydoc/data/local/MigrationTest.kt
 
-import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
-import androidx.sqlite.db.SupportSQLiteQuery
-import androidx.sqlite.db.SupportSQLiteStatement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.lang.reflect.InvocationHandler
-import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
 class MigrationTest {

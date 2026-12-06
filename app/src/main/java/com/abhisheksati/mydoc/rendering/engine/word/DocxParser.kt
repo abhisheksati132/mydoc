@@ -180,19 +180,31 @@ class DocxParser {
                 )
             }
 
-            entryMap["word/document.xml"]?.let { doc ->
-                val ctx = DocxContext(
-                    links = readHyperlinkTargets(entryMap["word/_rels/document.xml.rels"]),
-                    images = readImageTargets(entryMap["word/_rels/document.xml.rels"], entryMap),
-                    numbering = readNumberingDefinitions(entryMap["word/numbering.xml"]),
-                    styles = readParagraphStyles(entryMap["word/styles.xml"]),
-                    footnotes = readNotes(entryMap["word/footnotes.xml"], "w:footnote"),
-                    endnotes = readNotes(entryMap["word/endnotes.xml"], "w:endnote")
+            try {
+                entryMap["word/document.xml"]?.let { doc ->
+                    val ctx = DocxContext(
+                        links = readHyperlinkTargets(entryMap["word/_rels/document.xml.rels"]),
+                        images = readImageTargets(entryMap["word/_rels/document.xml.rels"], entryMap),
+                        numbering = readNumberingDefinitions(entryMap["word/numbering.xml"]),
+                        styles = readParagraphStyles(entryMap["word/styles.xml"]),
+                        footnotes = readNotes(entryMap["word/footnotes.xml"], "w:footnote"),
+                        endnotes = readNotes(entryMap["word/endnotes.xml"], "w:endnote")
+                    )
+                    blocks.addAll(parseDocumentXml(createPullParser(doc), ctx))
+                    blocks.addAll(noteBlocks(ctx))
+                }
+                if (blocks.isEmpty()) entryMap["content.xml"]?.let { blocks.addAll(parseOdtXml(it)) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: DocumentLoadException) {
+                throw e
+            } catch (e: Throwable) {
+                throw DocumentLoadException(
+                    LoadFailure.CORRUPT_DOCUMENT,
+                    "The document XML could not be parsed. It is truncated or malformed.",
+                    e
                 )
-                blocks.addAll(parseDocumentXml(createPullParser(doc), ctx))
-                blocks.addAll(noteBlocks(ctx))
             }
-            if (blocks.isEmpty()) entryMap["content.xml"]?.let { blocks.addAll(parseOdtXml(it)) }
 
             if (blocks.isEmpty() || blocks.all { it is DocxBlock.Paragraph && it.fullText.isEmpty() }) {
                 throw DocumentLoadException(

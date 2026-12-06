@@ -25,7 +25,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -433,7 +437,10 @@ internal fun ToolOptionsSection(
             }
 
             PdfTool.SIGN_PDF -> {
-                val signatureStatus = SignatureStorage.status(LocalContext.current)
+                val signContext = LocalContext.current
+                val signatureStatus by produceState(initialValue = SignatureStatus.NONE, signContext, onOpenSignPad) {
+                    value = withContext(Dispatchers.IO) { SignatureStorage.status(signContext) }
+                }
                 val hasSignature = signatureStatus == SignatureStatus.READY
                 Text(text = stringResource(R.string.opt_signature_stamp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(

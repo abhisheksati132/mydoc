@@ -208,14 +208,10 @@ fun SpotlightSearchSheet(
             )
         }
 
-        if (filteredItems.isEmpty() && contentHits.isEmpty() && isSearchingContent) {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                com.abhisheksati.mydoc.designsystem.components.AppProgressIndicator()
-            }
-        } else if (filteredItems.isEmpty() && contentHits.isEmpty()) {
+        if (isSearchingContent) {
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        if (filteredItems.isEmpty() && contentHits.isEmpty()) {
             AppEmptyState(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 title = stringResource(

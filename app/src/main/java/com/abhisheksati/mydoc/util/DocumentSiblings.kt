@@ -33,8 +33,8 @@ object DocumentSiblings {
             // A folder that cannot be read is an empty sibling list; a cancelled caller is not.
             listed.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             val candidates = listed.getOrNull()
-                ?.filter { !it.startsWith(".") && it.substringAfterLast('.', "").lowercase() in readableExtensions }
-                ?.sortedBy { it.lowercase() }
+                ?.filter { !it.startsWith(".") && it.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in readableExtensions }
+                ?.sortedBy { it.lowercase(java.util.Locale.ROOT) }
                 ?: return@withContext emptyList()
 
             val documents = ArrayList<DocumentFile>(candidates.size)

@@ -95,6 +95,7 @@ suspend fun openFile(context: Context, uri: Uri, mimeType: String, title: String
     val safeUri = uri.toShareableUri(context) ?: return false
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(safeUri, mimeType)
+        clipData = ClipData.newRawUri(null, safeUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     return withContext(Dispatchers.Main.immediate) {

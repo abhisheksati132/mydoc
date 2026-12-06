@@ -305,7 +305,17 @@ fun SettingsScreen(
                                                 settingsRepository.setBiometricLockEnabled(true)
                                             }
                                         } else {
-                                            settingsRepository.setBiometricLockEnabled(false)
+                                            val activity = context as? androidx.activity.ComponentActivity
+                                            if (activity != null && com.abhisheksati.mydoc.security.BiometricLockHelper.isDeviceSecure(activity)) {
+                                                com.abhisheksati.mydoc.security.BiometricLockHelper.promptBiometricAuthentication(
+                                                    activity = activity,
+                                                    confirmCredentialLauncher = null,
+                                                    onSuccess = { settingsRepository.setBiometricLockEnabled(false) },
+                                                    onError = { msg -> context.showMessage(msg) }
+                                                )
+                                            } else {
+                                                settingsRepository.setBiometricLockEnabled(false)
+                                            }
                                         }
                                     }
                                 )

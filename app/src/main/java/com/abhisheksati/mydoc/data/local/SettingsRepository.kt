@@ -391,12 +391,13 @@ class SettingsRepository(private val context: Context) {
         private const val KEY_READING_FIT_PAGE = "reading_fit_page"
         private const val KEY_GLASS_EFFECT_MODE = "glass_effect_mode"
 
-        // Pending update APKs live in cacheDir/updates and survive a cache clear;
+        // Pending update APKs and active archive workspaces live in cacheDir and survive a cache clear;
         // they must not be measured either, or the size never reads zero.
         private const val UPDATES_CACHE_DIR = "updates"
+        private val PROTECTED_CACHE_DIRS = setOf(UPDATES_CACHE_DIR, "archive-work", "archive-processes")
 
         internal fun clearableCacheBytes(internalCache: File?, externalCaches: List<File>): Long =
-            folderSize(internalCache, skipNames = setOf(UPDATES_CACHE_DIR)) +
+            folderSize(internalCache, skipNames = PROTECTED_CACHE_DIRS) +
                 externalCaches.sumOf { folderSize(it) }
 
         internal fun folderSize(file: File?, skipNames: Set<String> = emptySet()): Long {
@@ -412,7 +413,7 @@ class SettingsRepository(private val context: Context) {
 
         internal fun purgeCacheDirectories(internalCache: File?, externalCaches: List<File>) {
             internalCache?.listFiles()?.forEach { child ->
-                if (child.name == UPDATES_CACHE_DIR) return@forEach
+                if (child.name in PROTECTED_CACHE_DIRS) return@forEach
                 deleteRecursive(child)
             }
             externalCaches.forEach { dir ->

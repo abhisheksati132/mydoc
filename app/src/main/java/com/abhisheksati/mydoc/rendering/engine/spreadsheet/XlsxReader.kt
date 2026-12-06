@@ -193,13 +193,16 @@ object XlsxReader {
         return m
     }
 
-    private fun readEl(p: XmlPullParser): XmlEl {
+    private fun readEl(p: XmlPullParser, nestDepth: Int = 0): XmlEl {
+        if (nestDepth > 64) {
+            throw IllegalStateException("XML nesting exceeds safe depth limit")
+        }
         val el = XmlEl(p.local, p.attrMap())
         val depth = p.depth
         var sb: StringBuilder? = null
         while (true) {
             when (p.next()) {
-                XmlPullParser.START_TAG -> el.children.add(readEl(p))
+                XmlPullParser.START_TAG -> el.children.add(readEl(p, nestDepth + 1))
                 XmlPullParser.TEXT -> (sb ?: StringBuilder().also { sb = it }).append(p.text)
                 XmlPullParser.END_TAG -> if (p.depth == depth) break
                 XmlPullParser.END_DOCUMENT -> break

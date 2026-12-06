@@ -320,10 +320,17 @@ class AndroidPdfRenderer(
         }
     }
 
-    private fun parsePdfBoxOutline(doc: PDDocument, node: PDOutlineNode, currentLevel: Int = 0): List<OutlineItem> {
+    private fun parsePdfBoxOutline(
+        doc: PDDocument,
+        node: PDOutlineNode,
+        currentLevel: Int = 0,
+        visited: MutableSet<Any> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+    ): List<OutlineItem> {
+        if (currentLevel >= 32) return emptyList()
         val items = mutableListOf<OutlineItem>()
         var current: PDOutlineItem? = node.firstChild
         while (current != null) {
+            if (!visited.add(current.cosObject)) break
             val title = current.title ?: ""
             val pageNumber = try {
                 val destPage = current.findDestinationPage(doc)
@@ -331,7 +338,7 @@ class AndroidPdfRenderer(
             } catch (_: Throwable) {
                 0
             }
-            val children = parsePdfBoxOutline(doc, current, currentLevel + 1)
+            val children = parsePdfBoxOutline(doc, current, currentLevel + 1, visited)
             items.add(
                 OutlineItem(
                     title = title,

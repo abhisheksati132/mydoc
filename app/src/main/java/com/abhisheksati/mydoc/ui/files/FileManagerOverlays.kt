@@ -3,7 +3,7 @@ package com.abhisheksati.mydoc.ui.files
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.abhisheksati.mydoc.data.local.PinnedFoldersManager
@@ -40,9 +40,9 @@ fun FileManagerOverlays(
     onRequestPreview: ((StorageItem) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    var singleItemPendingDelete by remember { mutableStateOf<File?>(null) }
-    var archiveCreateTarget by remember { mutableStateOf<File?>(null) }
-    var archiveJobsOpen by remember { mutableStateOf(false) }
+    var singleItemPendingDelete by rememberSaveable(stateSaver = FilePathSaver) { mutableStateOf<File?>(null) }
+    var archiveCreateTarget by rememberSaveable(stateSaver = FilePathSaver) { mutableStateOf<File?>(null) }
+    var archiveJobsOpen by rememberSaveable { mutableStateOf(false) }
     if (archiveJobsOpen) ArchiveJobsSheet { archiveJobsOpen = false; viewModel.refreshCurrentSource() }
     archiveCreateTarget?.let { file ->
         ArchiveCreateSheet(listOf(file), file.parentFile ?: uiState.currentDirectory,

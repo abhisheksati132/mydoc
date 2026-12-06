@@ -194,6 +194,7 @@ fun VideoPlayerScreen(
     // Gesture feedback overlay state
     var gestureOverlayText by remember { mutableStateOf<String?>(null) }
     var gestureOverlayIcon by remember { mutableStateOf<ImageVector?>(null) }
+    var gestureHideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // Keep screen on while player is active
     val playerContentView = LocalView.current
@@ -453,7 +454,8 @@ fun VideoPlayerScreen(
                                 gestureOverlayText = "+${seekSeconds}s"
                                 gestureOverlayIcon = Icons.Default.FastForward
                             }
-                            scope.launch {
+                            gestureHideJob?.cancel()
+                            gestureHideJob = scope.launch {
                                 delay(700)
                                 gestureOverlayText = null
                                 gestureOverlayIcon = null

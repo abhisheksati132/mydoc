@@ -32,8 +32,10 @@ class MediaRepositoryImpl(
     private val contentResolver = context.contentResolver
     private val mediaPlaybackDao = database.mediaPlaybackDao()
 
+    private val snapshots = java.util.concurrent.ConcurrentHashMap<MediaFilter, MediaSnapshot>()
+
     @Volatile
-    private var snapshot: MediaSnapshot? = null
+    private var invalidationGeneration = 0L
 
     private val refreshTrigger = MutableStateFlow(0L)
 
@@ -47,12 +49,17 @@ class MediaRepositoryImpl(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun getMedia(filter: MediaFilter): Flow<List<MediaItem>> = refreshTrigger.flatMapLatest {
         flow {
+            val genAtStart = invalidationGeneration
             val now = android.os.SystemClock.elapsedRealtime()
-            val cached = snapshot
-            val items = if (cached != null && cached.filter == filter && now - cached.takenAtMs < SNAPSHOT_TTL_MS) {
+            val cached = snapshots[filter]
+            val items = if (cached != null && now - cached.takenAtMs < SNAPSHOT_TTL_MS) {
                 cached.items
             } else {
-                queryMediaStore(filter).also { snapshot = MediaSnapshot(filter, it, now) }
+                queryMediaStore(filter).also { fetched ->
+                    if (invalidationGeneration == genAtStart) {
+                        snapshots[filter] = MediaSnapshot(filter, fetched, now)
+                    }
+                }
             }
             emit(items)
         }
@@ -60,8 +67,9 @@ class MediaRepositoryImpl(
 
     /** Force the next collector to re-read MediaStore, e.g. after a media file is removed, and notify active collectors. */
     override fun invalidateMediaSnapshot() {
-        snapshot = null
-        refreshTrigger.value = android.os.SystemClock.elapsedRealtime()
+        val nextGen = ++invalidationGeneration
+        snapshots.clear()
+        refreshTrigger.value = nextGen
     }
 
     private data class MediaSnapshot(

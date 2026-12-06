@@ -8,7 +8,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
+import com.abhisheksati.mydoc.rendering.engine.EngineXml
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -989,8 +989,7 @@ class PptxParser {
 
         // 2. Parse text runs using basic XmlPullParser
         try {
-            val parser = XmlPullParserFactory.newInstance().apply { isNamespaceAware = false }.newPullParser()
-            parser.setInput(ByteArrayInputStream(slideBytes), "UTF-8")
+            val parser = EngineXml.newPullParser(ByteArrayInputStream(slideBytes))
             var eventType = parser.eventType
             var inTextTag = false
             while (eventType != XmlPullParser.END_DOCUMENT) {
@@ -1112,7 +1111,7 @@ class PptxParser {
         var counter = 1
         for ((name, bytes) in entryMap) {
             val lower = name.lowercase()
-            if (lower.endsWith(".xml") && !lower.contains("_rels") && !lower.contains("theme") &&
+            if (lower.startsWith("ppt/") && lower.endsWith(".xml") && !lower.contains("_rels") && !lower.contains("theme") &&
                 !lower.contains("presprops") && !lower.contains("viewprops") && !lower.contains("tablestyles")
             ) {
                 val textRuns = mutableListOf<String>()

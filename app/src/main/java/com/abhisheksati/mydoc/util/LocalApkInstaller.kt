@@ -41,7 +41,12 @@ object LocalApkInstaller {
     }
 
     fun open(context: Context, uri: Uri) {
-        context.startActivity(intentFor(uri))
+        val intent = intentFor(uri).apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(intent)
     }
 
     fun intentFor(uri: Uri): Intent = Intent(Intent.ACTION_VIEW).apply {

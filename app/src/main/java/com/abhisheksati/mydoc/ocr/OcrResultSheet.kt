@@ -29,7 +29,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,11 +71,12 @@ fun OcrResultSheet(
     val resources = LocalResources.current
     val clipLabel = stringResource(R.string.ocr_clip_label)
 
-    var pendingSaveName by remember { mutableStateOf("OCR_Text.txt") }
+    var pendingSaveName by rememberSaveable { mutableStateOf("OCR_Text.txt") }
     val saveTextLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val savedName = pendingSaveName
         scope.launch(Dispatchers.IO) {
             try {
                 // Scoped storage: the destination is the user's choice, so this needs no storage
@@ -82,8 +85,10 @@ fun OcrResultSheet(
                     out.write(text.toByteArray(Charsets.UTF_8))
                 } ?: throw IOException("Could not open the selected file")
                 withContext(Dispatchers.Main) {
-                    context.showMessage(resources.getString(R.string.ocr_saved_file, pendingSaveName))
+                    context.showMessage(resources.getString(R.string.ocr_saved_file, savedName))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     context.showMessage(UserMessages.actionFailed(R.string.action_save, e, "Ocr").resolve(context))
@@ -175,7 +180,11 @@ fun OcrResultSheet(
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, text)
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Extracted Text"))
+                        runCatching {
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Extracted Text"))
+                        }.onFailure { err ->
+                            context.showMessage(UserMessages.actionFailed(R.string.action_share, err, "Ocr").resolve(context))
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     shape = AppRadius.pillShape,

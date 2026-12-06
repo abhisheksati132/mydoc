@@ -120,6 +120,18 @@ class HardeningRegressionTest {
         )
     }
 
+    @Test
+    fun `ArchiveMember name handles trailing slash and XlsxRefs colIndex bounds long names`() {
+        val dir = com.abhisheksati.mydoc.domain.archive.ArchiveMember(
+            path = "folder/subfolder/",
+            bytes = 0L,
+            directory = true
+        )
+        assertEquals("subfolder", dir.name)
+        assertEquals(-1, com.abhisheksati.mydoc.rendering.engine.spreadsheet.XlsxRefs.colIndex("ZZZZZZZ"))
+        assertEquals(0, com.abhisheksati.mydoc.rendering.engine.spreadsheet.XlsxRefs.colIndex("A"))
+    }
+
     private fun fakeRenderer(onClose: () -> Unit): DocumentRenderer = object : DocumentRenderer {
         override val pageCount: Int = 1
         override val isPasswordProtected: Boolean = false

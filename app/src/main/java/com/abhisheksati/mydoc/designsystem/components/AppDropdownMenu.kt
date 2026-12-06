@@ -77,7 +77,7 @@ fun AppDropdownMenu(
         if (reduced) snap() else tween(if (targetState) AppMotion.BASE else AppMotion.FAST)
     }, label = "menuUnfold") { if (it) 1f else 0f }
     val density = LocalDensity.current
-    var origin by remember { mutableStateOf(TransformOrigin(0.5f, 0f)) }
+    val originHolder = remember { object { var value = TransformOrigin(0.5f, 0f) } }
     val positionProvider = remember(density, offset) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
@@ -85,8 +85,9 @@ fun AppDropdownMenu(
                 val position = menuPosition(anchorBounds, windowSize, popupContentSize, layoutDirection,
                     with(density) { IntOffset(offset.x.roundToPx(), offset.y.roundToPx()) },
                     with(density) { 8.dp.roundToPx() })
-                // Keep the optical pivot on the trigger, including menus opening upwards.
-                origin = TransformOrigin(
+                // Store pivot in a non-snapshot holder so placement does not invalidate composition;
+                // graphicsLayer reads it during the draw phase.
+                originHolder.value = TransformOrigin(
                     ((anchorBounds.center.x - position.x).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                     ((anchorBounds.center.y - position.y).toFloat() / popupContentSize.height.coerceAtLeast(1)).coerceIn(0f, 1f))
                 return position
@@ -97,7 +98,7 @@ fun AppDropdownMenu(
         val focusManager = LocalFocusManager.current
         GlassSurface(
             modifier = modifier.graphicsLayer {
-                transformOrigin = origin
+                transformOrigin = originHolder.value
                 scaleX = if (reduced) 1f else (if (expressive) 0.72f else 0.96f) + (if (expressive) 0.28f else 0.04f) * progress
                 scaleY = if (reduced) 1f else (if (expressive) 0.25f else 0.96f) + (if (expressive) 0.75f else 0.04f) * progress
                 alpha = progress

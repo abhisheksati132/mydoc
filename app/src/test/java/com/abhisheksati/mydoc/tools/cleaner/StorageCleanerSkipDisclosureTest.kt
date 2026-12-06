@@ -14,12 +14,6 @@ class StorageCleanerSkipDisclosureTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private fun sparseFile(name: String, size: Long): File {
-        val file = tempFolder.newFile(name)
-        RandomAccessFile(file, "rw").use { it.setLength(size) }
-        return file
-    }
-
     @Test
     fun oversizedFilesAreCountedNotSilentlyOmitted() = runBlocking {
         val root = tempFolder.newFolder("oversized_root")

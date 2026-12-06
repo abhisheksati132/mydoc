@@ -88,7 +88,9 @@ class MuPdfRenderer(
         return lock.withLock {
             val doc = document ?: return@withLock false
             if (passwordAuthenticated) return@withLock true
-            doc.authenticatePassword(password).also { passwordAuthenticated = it }
+            runCatching { doc.authenticatePassword(password) }
+                .getOrDefault(false)
+                .also { passwordAuthenticated = it }
         }
     }
 
@@ -173,7 +175,7 @@ class MuPdfRenderer(
         val points = width.toDouble() * height.toDouble()
         if (points <= 0.0) return scale
         val ceiling = kotlin.math.sqrt(MaxPagePixels / points).toFloat()
-        return if (scale > ceiling) ceiling.coerceAtLeast(0.02f) else scale
+        return minOf(scale, ceiling).coerceAtLeast(1e-4f)
     }
 
 

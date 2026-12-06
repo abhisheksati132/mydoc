@@ -187,9 +187,12 @@ fun PdfViewerScreen(
     }
     val isCurrentBookmarked = bookmarks.contains(state.currentPage)
 
-    var currentBrightness by remember { mutableFloatStateOf(-1f) }
+    var currentBrightness by remember {
+        mutableFloatStateOf(app?.settingsRepository?.readingPrefs?.value?.brightness ?: -1f)
+    }
     val updateBrightness: (Float) -> Unit = { b ->
         currentBrightness = b
+        app?.settingsRepository?.updateReadingPrefs { it.copy(brightness = b) }
         val activity = context as? Activity
         val lp = activity?.window?.attributes
         if (lp != null) {
@@ -571,6 +574,7 @@ fun PdfViewerScreen(
                                 onNext = onSwipeToNextDocument,
                                 isZoomed = { zoomScale > 1.05f }
                             )
+                            .hazeSource(viewerHazeState)
                     ) { pageIndex ->
                         Box(
                             modifier = Modifier.fillMaxSize(),

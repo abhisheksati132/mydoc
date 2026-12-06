@@ -71,7 +71,14 @@ fun OfficeEngineSettings(onInstallApk: (Uri) -> Unit) {
                 progress = 0L to 0L
                 download = scope.launch {
                     try {
-                        val file = OfficeEngineManager.download(context) { done, total -> scope.launch { progress = done to total } }
+                        var lastProgressReportMs = 0L
+                        val file = OfficeEngineManager.download(context) { done, total ->
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (done == total || now - lastProgressReportMs >= 100L) {
+                                lastProgressReportMs = now
+                                scope.launch { progress = done to total }
+                            }
+                        }
                         val uri = LocalApkInstaller.stage(context, Uri.fromFile(file), prefix = "office-engine")
                         withContext(Dispatchers.IO) { file.delete() }
                         onInstallApk(uri)

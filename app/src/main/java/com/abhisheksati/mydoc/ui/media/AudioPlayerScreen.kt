@@ -166,6 +166,7 @@ fun AudioPlayerScreen(
             context.showMessage(resources.getString(R.string.audio_focus_unavailable))
             return
         }
+        runCatching { mediaPlayer.setVolume(1.0f, 1.0f) }
         isPlaying = runCatching { mediaPlayer.start() }.isSuccess
         if (!isPlaying) audioManager.abandonAudioFocusRequest(focusRequest)
     }
@@ -240,11 +241,14 @@ fun AudioPlayerScreen(
     // Progress polling loop, and the checkpoint writes that make "resume where you left off" real.
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
-            if (!isSeeking && mediaPlayer.isPlaying) {
-                val position = mediaPlayer.currentPosition.toLong()
-                val duration = totalDurationMs
-                currentPositionMs = position
-                checkpoints.checkpoint(position, duration)
+            val active = runCatching { !isSeeking && mediaPlayer.isPlaying }.getOrDefault(false)
+            if (active) {
+                val position = runCatching { mediaPlayer.currentPosition.toLong() }.getOrDefault(-1L)
+                if (position >= 0L) {
+                    val duration = totalDurationMs
+                    currentPositionMs = position
+                    checkpoints.checkpoint(position, duration)
+                }
             }
             delay(250L)
         }

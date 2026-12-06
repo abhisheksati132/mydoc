@@ -331,6 +331,7 @@ fun SignPdfSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             val hasContent = (isDrawMode && strokes.isNotEmpty()) || (!isDrawMode && typedName.isNotBlank())
+            var isSaving by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -341,6 +342,7 @@ fun SignPdfSheet(
                         currentPoints = emptyList()
                         typedName = ""
                     },
+                    enabled = !isSaving,
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp),
@@ -351,6 +353,8 @@ fun SignPdfSheet(
 
                 Button(
                     onClick = {
+                        if (isSaving) return@Button
+                        isSaving = true
                         haptics.confirm()
                         val bmp = if (isDrawMode) {
                             renderStrokesToBitmap(strokes)
@@ -360,16 +364,22 @@ fun SignPdfSheet(
                         // Keystore-backed AES plus a disk write: this must not run on the click
                         // thread, and the sheet only closes once the save actually landed.
                         saveScope.launch(Dispatchers.IO) {
-                            val saved = SignatureStorage.saveSignature(context, bmp)
-                            bmp.recycle()
-                            if (saved) {
-                                withContext(Dispatchers.Main) { onSignatureSaved() }
-                            } else {
-                                context.showMessage(resources.getString(R.string.error_save_signature))
+                            val saved = try {
+                                SignatureStorage.saveSignature(context, bmp)
+                            } finally {
+                                bmp.recycle()
+                            }
+                            withContext(Dispatchers.Main) {
+                                isSaving = false
+                                if (saved) {
+                                    onSignatureSaved()
+                                } else {
+                                    context.showMessage(resources.getString(R.string.error_save_signature))
+                                }
                             }
                         }
                     },
-                    enabled = hasContent,
+                    enabled = hasContent && !isSaving,
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp),

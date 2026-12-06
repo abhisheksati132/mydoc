@@ -148,10 +148,16 @@ class StorageRepositoryTest {
         val parentDir = repo.createDirectory(root, "ParentFolder").getOrThrow()
         val subDir = repo.createDirectory(parentDir, "SubFolder").getOrThrow()
 
-        // Attempting to copy parent into its own child should be safely skipped without infinite recursion
+        // Attempting to copy or move a directory into its own child should fail cleanly without recursion
         val copyRes = repo.copy(listOf(parentDir), subDir)
-        assertTrue(copyRes.isSuccess)
-        assertEquals(0, copyRes.getOrThrow()) // Skipped to prevent cyclic loop
+        assertTrue(copyRes.isFailure)
+        assertTrue(copyRes.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(subDir.listFiles()?.isEmpty() == true)
+
+        val moveRes = repo.move(listOf(parentDir), subDir)
+        assertTrue(moveRes.isFailure)
+        assertTrue(moveRes.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(parentDir.exists() && subDir.exists())
     }
 
     @Test

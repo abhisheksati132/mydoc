@@ -27,7 +27,7 @@ class SpreadsheetParser {
     private val htmlRowPattern =
         Regex("<tr[^>]*>(.*?)</tr>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val htmlCellPattern =
-        Regex("<t[dh][^>]*>(.*?)</t[dh]>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        Regex("<t[dh](?:\\s[^>]*)?>(.*?)</t[dh]>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val htmlTagPattern = Regex("<[^>]*>")
     private val htmlLineBreakPattern = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
     private val whitespacePattern = Regex("\\s+")
@@ -191,13 +191,24 @@ class SpreadsheetParser {
         var maxRow = 0
         var maxCol = 0
         var rowIndex = -1
+        var truncated = false
+        val maxHtmlRows = 50_000
+        val maxHtmlCells = 500_000
 
         for (rowMatch in htmlRowPattern.findAll(html)) {
+            if (rowIndex + 1 >= maxHtmlRows || cells.size >= maxHtmlCells) {
+                truncated = true
+                break
+            }
             val rowHtml = rowMatch.groupValues[1]
             val rowCells = htmlCellPattern.findAll(rowHtml).map { it.groupValues[1] }.toList()
             if (rowCells.isEmpty()) continue
             rowIndex++
             rowCells.forEachIndexed { colIndex, rawCell ->
+                if (cells.size >= maxHtmlCells) {
+                    truncated = true
+                    return@forEachIndexed
+                }
                 val value = htmlCellText(rawCell)
                 if (value.isNotEmpty()) {
                     cells[Pair(rowIndex, colIndex)] = value
@@ -208,7 +219,7 @@ class SpreadsheetParser {
         }
 
         return SpreadsheetModel(
-            listOf(SheetData(name = "Sheet 1", maxRow = maxRow, maxCol = maxCol, cells = cells))
+            listOf(SheetData(name = "Sheet 1", maxRow = maxRow, maxCol = maxCol, cells = cells, truncated = truncated))
         )
     }
 
@@ -566,6 +577,9 @@ class SpreadsheetParser {
         var maxCol = 0
         var quoted = false
         var fieldWasQuoted = false
+        var truncated = false
+        val maxCsvRows = 50_000
+        val maxCsvCells = 500_000
         var i = 0
         val len = text.length
 
@@ -574,7 +588,10 @@ class SpreadsheetParser {
             // spreadsheet would. `quoted` is already false by the time the closing quote is
             // consumed, so the decision needs its own flag.
             val value = if (fieldWasQuoted) field.toString() else field.toString().trim()
-            if (value.isNotEmpty()) cells[rowIndex to colIndex] = value
+            if (value.isNotEmpty()) {
+                if (cells.size < maxCsvCells) cells[rowIndex to colIndex] = value
+                else truncated = true
+            }
             if (colIndex > maxCol) maxCol = colIndex
             field.setLength(0)
             quoted = false
@@ -587,9 +604,12 @@ class SpreadsheetParser {
             if (rowIndex > maxRow) maxRow = rowIndex
             colIndex = 0
             rowIndex++
+            if (rowIndex >= maxCsvRows || cells.size >= maxCsvCells) {
+                truncated = true
+            }
         }
 
-        while (i < len) {
+        while (i < len && !truncated) {
             val ch = text[i]
             if (quoted) {
                 when {

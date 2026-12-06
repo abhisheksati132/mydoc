@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -49,10 +51,15 @@ fun BrowseSkeleton(modifier: Modifier = Modifier) {
         repeat(2) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
             ) {
                 repeat(3) {
-                    SkeletonBlock(Modifier.size(96.dp))
+                    SkeletonBlock(
+                        Modifier
+                            .weight(1f)
+                            .widthIn(max = 96.dp)
+                            .aspectRatio(1f)
+                    )
                 }
             }
         }

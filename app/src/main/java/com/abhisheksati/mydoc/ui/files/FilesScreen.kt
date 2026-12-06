@@ -96,7 +96,7 @@ import com.abhisheksati.mydoc.viewmodel.HomeViewModel
 import java.io.File
 
 // Dialog targets survive recreation as paths; the file is re-statted on restore.
-private val FilePathSaver = Saver<File?, String>(
+internal val FilePathSaver = Saver<File?, String>(
     save = { it?.absolutePath ?: "" },
     restore = { if (it.isEmpty()) null else File(it) }
 )
@@ -159,8 +159,16 @@ fun FilesPaneScreen(
     val homeUiState by homeViewModel.uiState.collectAsState()
     val context = LocalContext.current
     val archiveJobs by remember(context) { com.abhisheksati.mydoc.data.archive.ArchiveJobs.get(context).state }.collectAsState()
-    LaunchedEffect(archiveJobs.count { it.status == com.abhisheksati.mydoc.data.archive.ArchiveJobStatus.COMPLETED }) {
-        viewModel.refreshCurrentSource()
+    val completedArchiveJobIds = remember(archiveJobs) {
+        archiveJobs.filter { it.status == com.abhisheksati.mydoc.data.archive.ArchiveJobStatus.COMPLETED }.map { it.id }.toSet()
+    }
+    var previousCompletedArchiveIds by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(completedArchiveJobIds) {
+        val prev = previousCompletedArchiveIds
+        previousCompletedArchiveIds = completedArchiveJobIds
+        if (prev != null && (completedArchiveJobIds - prev).isNotEmpty()) {
+            viewModel.refreshCurrentSource()
+        }
     }
 
     var isSearchActive by rememberSaveable { mutableStateOf(false) }

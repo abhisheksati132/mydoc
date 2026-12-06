@@ -110,6 +110,7 @@ class PdfToolsEngine(private val context: Context) {
     ): ToolExecutionResult = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val tempFilesToDelete = mutableListOf<File>()
+        var resultFileToClean: File? = null
 
         try {
             if (inputUris.isEmpty()) {
@@ -161,7 +162,9 @@ class PdfToolsEngine(private val context: Context) {
                 PdfTool.REPAIR -> repairPdf(requirePrimaryFile(), onProgress)
 
                 // 3. Convert (to PDF)
-                PdfTool.IMAGE_TO_PDF -> imagesToPdf(inputFiles, options, onProgress) { skippedImages = it }
+                PdfTool.IMAGE_TO_PDF -> imagesToPdf(inputFiles, options, onProgress) { indices ->
+                    skippedImages = indices.map { resolveUriDisplayName(inputUris[it]) }
+                }
                 PdfTool.TEXT_TO_PDF -> textOrCsvToPdf(requirePrimaryFile(), onProgress)
 
                 // 4. Convert (from PDF)
@@ -183,8 +186,11 @@ class PdfToolsEngine(private val context: Context) {
                 PdfTool.STRIP_METADATA -> stripMetadata(requirePrimaryFile(), onProgress)
 
                 // 7. Scan
-                PdfTool.SCAN_TO_PDF -> imagesToPdf(inputFiles, options, onProgress) { skippedImages = it }
+                PdfTool.SCAN_TO_PDF -> imagesToPdf(inputFiles, options, onProgress) { indices ->
+                    skippedImages = indices.map { resolveUriDisplayName(inputUris[it]) }
+                }
             }
+            resultFileToClean = resultFile
 
             currentCoroutineContext().ensureActive()
             if (!resultFile.exists() || resultFile.length() == 0L) {
@@ -243,6 +249,7 @@ class PdfToolsEngine(private val context: Context) {
                 durationMs = System.currentTimeMillis() - startTime
             )
         } catch (t: Throwable) {
+            resultFileToClean?.let { runCatching { if (it.exists()) it.delete() } }
             if (t is CancellationException) throw t
             val msg = if (t is OutOfMemoryError) {
                 "Device ran out of memory while processing document. Try a smaller file or close background apps."
@@ -314,8 +321,24 @@ class PdfToolsEngine(private val context: Context) {
         files: List<File>,
         options: ToolOptions,
         onProgress: (ToolProgress) -> Unit,
-        onSkipped: (List<String>) -> Unit
-    ): File = conversionEngine.imagesToPdf(files, options, onProgress, onSkipped)
+        onSkippedIndices: (List<Int>) -> Unit
+    ): File = conversionEngine.imagesToPdf(files, options, onProgress, onSkippedIndices = onSkippedIndices)
+
+    private fun resolveUriDisplayName(uri: Uri): String {
+        val queried = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
+        if (!queried.isNullOrBlank()) return queried
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image"
+    }
 
     private suspend fun textOrCsvToPdf(file: File, onProgress: (ToolProgress) -> Unit): File =
         conversionEngine.textOrCsvToPdf(file, onProgress)

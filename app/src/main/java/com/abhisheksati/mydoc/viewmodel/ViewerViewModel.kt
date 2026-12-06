@@ -461,14 +461,7 @@ class ViewerViewModel(
                             }
                         }
                         val initialPage = resumePage(savedState?.lastPage, totalPages)
-                        val app = context.applicationContext as? com.abhisheksati.mydoc.MyDocApp
-                        val prefs = app?.settingsRepository?.readingPrefs?.value
-                        val defaultMode = app?.settingsRepository?.defaultReadingMode?.value ?: ReadingMode.NORMAL
-                        val initialMode = savedState?.readingMode ?: defaultMode
-                        // A document's own remembered layout wins; otherwise Settings supplies the default.
-                        val initialContinuous = savedState?.isContinuousScroll ?: prefs?.isContinuousScroll ?: true
-                        val initialDualPage = prefs?.isDualPageView ?: false
-                        val initialFitPage = prefs?.isFitPage ?: false
+                        val config = resolveReaderConfig(savedState)
 
                         // PageItemView asks for each page's size while composing. Priming the
                         // first screenful here turns those into cache hits instead of native
@@ -483,10 +476,10 @@ class ViewerViewModel(
                                 isLoading = false,
                                 pageCount = totalPages,
                                 currentPage = initialPage,
-                                readingMode = initialMode,
-                                isContinuousScroll = initialContinuous,
-                                isDualPageView = initialDualPage,
-                                isFitPage = initialFitPage,
+                                readingMode = config.readingMode,
+                                isContinuousScroll = config.isContinuousScroll,
+                                isDualPageView = config.isDualPageView,
+                                isFitPage = config.isFitPage,
                                 outline = outline
                             )
                         }
@@ -567,19 +560,30 @@ class ViewerViewModel(
             }
             val outline = rend.getOutline()
             if (generation != loadGeneration) return@launch
+            val targetUri = activeDocumentFile.uri
+            val savedState = repository.getViewState(targetUri)
             // The saved reading position belongs to this document whether or not the password
             // was needed to reach it; writing page 0 here used to erase it on every unlock.
-            val resume = resumePage(repository.getViewState(activeDocumentFile.uri)?.lastPage, totalPages)
+            val resume = resumePage(savedState?.lastPage, totalPages)
+            val config = resolveReaderConfig(savedState)
+            for (p in resume until minOf(resume + 6, totalPages)) {
+                rend.getPageSize(p)
+            }
+            if (generation != loadGeneration) return@launch
             _uiState.update {
                 if (generation != loadGeneration) it else it.copy(
                     isPasswordRequired = false,
                     isPasswordIncorrect = false,
                     pageCount = totalPages,
                     currentPage = resume,
+                    readingMode = config.readingMode,
+                    isContinuousScroll = config.isContinuousScroll,
+                    isDualPageView = config.isDualPageView,
+                    isFitPage = config.isFitPage,
                     outline = outline
                 )
             }
-            repository.updatePageProgress(activeDocumentFile.uri, resume, totalPages)
+            repository.updatePageProgress(targetUri, resume, totalPages)
             prefetchSurroundingPages(resume)
         }
     }
@@ -641,12 +645,15 @@ class ViewerViewModel(
     }
 
     fun onPageChanged(page: Int) {
-        if (page != _uiState.value.currentPage && page in 0 until _uiState.value.pageCount) {
+        val currentState = _uiState.value
+        val targetUri = activeDocumentFile.uri
+        val totalPages = currentState.pageCount
+        if (page != currentState.currentPage && page in 0 until totalPages) {
             _uiState.update { it.copy(currentPage = page) }
             persistViewState()
             prefetchSurroundingPages(page)
             viewModelScope.launch {
-                repository.updatePageProgress(activeDocumentFile.uri, page, _uiState.value.pageCount)
+                repository.updatePageProgress(targetUri, page, totalPages)
             }
         }
     }
@@ -802,17 +809,37 @@ class ViewerViewModel(
         onPageChanged(target)
     }
 
+    private data class ResolvedReaderConfig(
+        val readingMode: ReadingMode,
+        val isContinuousScroll: Boolean,
+        val isDualPageView: Boolean,
+        val isFitPage: Boolean
+    )
+
+    private fun resolveReaderConfig(savedState: ViewState?): ResolvedReaderConfig {
+        val app = context.applicationContext as? com.abhisheksati.mydoc.MyDocApp
+        val prefs = app?.settingsRepository?.readingPrefs?.value
+        val defaultMode = app?.settingsRepository?.defaultReadingMode?.value ?: ReadingMode.NORMAL
+        return ResolvedReaderConfig(
+            readingMode = savedState?.readingMode ?: defaultMode,
+            isContinuousScroll = savedState?.isContinuousScroll ?: prefs?.isContinuousScroll ?: true,
+            isDualPageView = prefs?.isDualPageView ?: false,
+            isFitPage = prefs?.isFitPage ?: false
+        )
+    }
+
     private fun persistViewState() {
+        val targetUri = activeDocumentFile.uri
+        val snapshot = _uiState.value
+        val stateToSave = ViewState(
+            uri = targetUri,
+            lastPage = snapshot.currentPage,
+            zoomScale = snapshot.zoomScale,
+            readingMode = snapshot.readingMode,
+            isContinuousScroll = snapshot.isContinuousScroll
+        )
         viewModelScope.launch {
-            repository.saveViewState(
-                ViewState(
-                    uri = activeDocumentFile.uri,
-                    lastPage = _uiState.value.currentPage,
-                    zoomScale = _uiState.value.zoomScale,
-                    readingMode = _uiState.value.readingMode,
-                    isContinuousScroll = _uiState.value.isContinuousScroll
-                )
-            )
+            repository.saveViewState(stateToSave)
         }
     }
 
@@ -851,12 +878,12 @@ class ViewerViewModel(
         com.abhisheksati.mydoc.ui.viewer.controls.ZoomTileCache.clear()
         val tempFilesSnapshot = sessionTempFiles.toList()
         sessionTempFiles.clear()
-        if (displacedRenderer != null || tempFilesSnapshot.isNotEmpty()) {
+        for (f in tempFilesSnapshot) {
+            runCatching { if (f.exists()) f.delete() }
+        }
+        if (displacedRenderer != null) {
             cleanupScope.launch {
-                displacedRenderer?.let { runCatching { it.close() } }
-                for (f in tempFilesSnapshot) {
-                    runCatching { if (f.exists()) f.delete() }
-                }
+                runCatching { displacedRenderer.close() }
             }
         }
     }
@@ -878,7 +905,7 @@ class ViewerViewModel(
             if (modelClass.isAssignableFrom(ViewerViewModel::class.java)) {
                 return ViewerViewModel(context.applicationContext as Application, repository, documentFile) as T
             }
-            throw IllegalArgumentException("Unknown ViewModel class: ")
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
 

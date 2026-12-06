@@ -6,8 +6,12 @@ import androidx.compose.material.icons.outlined.Search
 import com.abhisheksati.mydoc.designsystem.components.LocalFloatingChromeInset
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import com.abhisheksati.mydoc.designsystem.components.SkeletonBlock
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -1038,6 +1042,12 @@ private fun GalleryCell(
             .fillMaxWidth()
             .aspectRatio(1f)
             .background(scheme.surfaceContainerLow)
+            .semantics {
+                if (isSelectionMode) {
+                    role = Role.Checkbox
+                    toggleableState = androidx.compose.ui.state.ToggleableState(isSelected)
+                }
+            }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         StorageThumbnail(

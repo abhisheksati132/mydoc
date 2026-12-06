@@ -46,13 +46,14 @@ object PdfWatermarker {
                 if (isAsciiOnly) {
                     val font = PDType1Font.HELVETICA_BOLD
                     for (i in 0 until total) {
+                        if (Thread.currentThread().isInterrupted) throw InterruptedException("Cancelled while applying watermark")
                         val page = doc.getPage(i)
                         val boxRect = page.cropBox ?: page.mediaBox ?: continue
                         val w = boxRect.width
                         val h = boxRect.height
                         val originX = boxRect.lowerLeftX
                         val originY = boxRect.lowerLeftY
-                        val pageRotation = (page.rotation ?: 0) % 360
+                        val pageRotation = (((page.rotation ?: 0) % 360) + 360) % 360
 
                         val fontSize = (min(w, h) * 0.11f).coerceIn(18f, 120f)
                         val textWidth = font.getStringWidth(trimmed) / 1000f * fontSize
@@ -66,7 +67,7 @@ object PdfWatermarker {
                             cs.setNonStrokingColor(c.red(), c.green(), c.blue())
                             cs.beginText()
                             cs.setFont(font, fontSize)
-                            val effectiveRotation = rotationDegrees - pageRotation
+                            val effectiveRotation = rotationDegrees + pageRotation
                             val rad = Math.toRadians(effectiveRotation.toDouble())
                             cs.setTextMatrix(Matrix.getRotateInstance(rad, cx, cy))
                             cs.newLineAtOffset(-textWidth / 2f, -fontSize / 2.6f)
@@ -83,13 +84,14 @@ object PdfWatermarker {
                     textBmp.recycle()
 
                     for (i in 0 until total) {
+                        if (Thread.currentThread().isInterrupted) throw InterruptedException("Cancelled while applying watermark")
                         val page = doc.getPage(i)
                         val boxRect = page.cropBox ?: page.mediaBox ?: continue
                         val w = boxRect.width
                         val h = boxRect.height
                         val originX = boxRect.lowerLeftX
                         val originY = boxRect.lowerLeftY
-                        val pageRotation = (page.rotation ?: 0) % 360
+                        val pageRotation = (((page.rotation ?: 0) % 360) + 360) % 360
 
                         val targetW = (min(w, h) * 0.7f).coerceIn(1f, w.coerceAtLeast(1f))
                         val targetH = targetW * (pdImage.height.toFloat() / pdImage.width.toFloat())
@@ -100,7 +102,7 @@ object PdfWatermarker {
                             cs.saveGraphicsState()
                             val gs = PDExtendedGraphicsState().apply { nonStrokingAlphaConstant = alpha }
                             cs.setGraphicsStateParameters(gs)
-                            val effectiveRotation = rotationDegrees - pageRotation
+                            val effectiveRotation = rotationDegrees + pageRotation
                             val rad = Math.toRadians(effectiveRotation.toDouble())
                             cs.transform(Matrix.getRotateInstance(rad, cx, cy))
                             cs.drawImage(pdImage, -targetW / 2f, -targetH / 2f, targetW, targetH)

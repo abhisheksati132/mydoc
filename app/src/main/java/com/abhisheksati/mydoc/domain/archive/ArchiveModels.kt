@@ -25,7 +25,7 @@ data class ArchiveMember(
     val modified: String? = null,
     val selector: String = path
 ) {
-    val name: String get() = path.substringAfterLast('/')
+    val name: String get() = path.removeSuffix("/").substringAfterLast('/')
 }
 
 data class ArchiveListing(val type: String, val members: List<ArchiveMember>) {

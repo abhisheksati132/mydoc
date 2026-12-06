@@ -55,19 +55,24 @@ class PdfSecurityEngine(private val context: Context) {
             ).toString()
 
             val outFile = PdfToolUtils.createTempOutputFile(context.cacheDir, "protected", "pdf")
-            // The key is "encrypt=". "encryption=" is not a writer option in this MuPDF and the
-            // save throws "Unused pdf arguments found", which is what this call used to send.
-            srcDoc.save(
-                outFile.absolutePath,
-                "encrypt=aes-256,user-password=$userPwd,owner-password=$ownerPwd,permissions=$permissions"
-            )
-            // A user password that doubles as the owner password authenticates as the owner, and
-            // the owner is granted every permission regardless of /P — so the two switches on
-            // screen would be written to the file and then ignored. Check the file we just made
-            // reports what the user asked for before calling it protected.
-            verifyDeclaredPermissions(outFile, userPwd, options.allowPrinting, options.allowCopying)
-            onProgress(ToolProgress(100, 100, 95, "Password encryption complete.", false))
-            return outFile
+            try {
+                // The key is "encrypt=". "encryption=" is not a writer option in this MuPDF and the
+                // save throws "Unused pdf arguments found", which is what this call used to send.
+                srcDoc.save(
+                    outFile.absolutePath,
+                    "encrypt=aes-256,user-password=$userPwd,owner-password=$ownerPwd,permissions=$permissions"
+                )
+                // A user password that doubles as the owner password authenticates as the owner, and
+                // the owner is granted every permission regardless of /P — so the two switches on
+                // screen would be written to the file and then ignored. Check the file we just made
+                // reports what the user asked for before calling it protected.
+                verifyDeclaredPermissions(outFile, userPwd, options.allowPrinting, options.allowCopying)
+                onProgress(ToolProgress(100, 100, 95, "Password encryption complete.", false))
+                return outFile
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                throw t
+            }
         } finally {
             srcDoc.destroy()
         }
@@ -123,15 +128,20 @@ class PdfSecurityEngine(private val context: Context) {
 
             onProgress(ToolProgress(1, 100, 40, "Removing encryption...", false))
             val outFile = PdfToolUtils.createTempOutputFile(context.cacheDir, "unlocked", "pdf")
-            // "encrypt=none" is the writer option that drops the encryption dictionary. The
-            // "encryption=none" this used to send is not an option at all, so the save threw
-            // "Unused pdf arguments found" and the tool never produced a file. Writing the
-            // opened document also keeps the outline, form fields and annotations that the
-            // page-by-page rebuild used to copy.
-            srcDoc.save(outFile.absolutePath, "compress,encrypt=none")
-            verifyUnlocked(outFile)
-            onProgress(ToolProgress(100, 100, 95, "Encryption removed.", false))
-            return outFile
+            try {
+                // "encrypt=none" is the writer option that drops the encryption dictionary. The
+                // "encryption=none" this used to send is not an option at all, so the save threw
+                // "Unused pdf arguments found" and the tool never produced a file. Writing the
+                // opened document also keeps the outline, form fields and annotations that the
+                // page-by-page rebuild used to copy.
+                srcDoc.save(outFile.absolutePath, "compress,encrypt=none")
+                verifyUnlocked(outFile)
+                onProgress(ToolProgress(100, 100, 95, "Encryption removed.", false))
+                return outFile
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                throw t
+            }
         } finally {
             srcDoc.destroy()
         }
@@ -228,28 +238,32 @@ class PdfSecurityEngine(private val context: Context) {
             }
 
             val outFile = PdfToolUtils.createTempOutputFile(context.cacheDir, "redacted", "pdf")
-            srcDoc.save(outFile.absolutePath, "compress,clean,garbage=4")
-
-            // Verify that the redacted text has been permanently purged and does not remain in output
-            val verifiedDoc = Document.openDocument(outFile.absolutePath)
             try {
-                for (p in 0 until verifiedDoc.countPages()) {
-                    val page = verifiedDoc.loadPage(p)
-                    try {
-                        val remainingQuads = page.search(query)
-                        if (remainingQuads != null && remainingQuads.isNotEmpty()) {
-                            outFile.delete()
-                            throw IllegalStateException("Redaction verification failed: instances of \"$query\" still remain in the document.")
-                        }
-                    } finally {
-                        page.destroy()
-                    }
-                }
-            } finally {
-                verifiedDoc.destroy()
-            }
+                srcDoc.save(outFile.absolutePath, "compress,clean,garbage=4")
 
-            return outFile
+                // Verify that the redacted text has been permanently purged and does not remain in output
+                val verifiedDoc = Document.openDocument(outFile.absolutePath)
+                try {
+                    for (p in 0 until verifiedDoc.countPages()) {
+                        currentCoroutineContext().ensureActive()
+                        val page = verifiedDoc.loadPage(p)
+                        try {
+                            val remainingQuads = page.search(query)
+                            if (remainingQuads != null && remainingQuads.isNotEmpty()) {
+                                throw IllegalStateException("Redaction verification failed: instances of \"$query\" still remain in the document.")
+                            }
+                        } finally {
+                            page.destroy()
+                        }
+                    }
+                } finally {
+                    verifiedDoc.destroy()
+                }
+                return outFile
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                throw t
+            }
         } finally {
             srcDoc.destroy()
         }
@@ -305,9 +319,14 @@ class PdfSecurityEngine(private val context: Context) {
             srcDoc.setMetaData(Document.META_INFO_KEYWORDS, "")
 
             val outFile = PdfToolUtils.createTempOutputFile(context.cacheDir, "sanitized", "pdf")
-            srcDoc.save(outFile.absolutePath, "compress,clean,garbage=4")
-            onProgress(ToolProgress(100, 100, 95, "Metadata purged.", false))
-            return outFile
+            try {
+                srcDoc.save(outFile.absolutePath, "compress,clean,garbage=4")
+                onProgress(ToolProgress(100, 100, 95, "Metadata purged.", false))
+                return outFile
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                throw t
+            }
         } finally {
             srcDoc.destroy()
             try { if (intermediate.exists()) intermediate.delete() } catch (_: Exception) {}

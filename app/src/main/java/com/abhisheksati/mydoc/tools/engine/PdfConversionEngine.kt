@@ -57,13 +57,15 @@ class PdfConversionEngine(private val context: Context) {
         files: List<File>,
         options: ToolOptions,
         onProgress: (ToolProgress) -> Unit,
-        onSkipped: (List<String>) -> Unit = {}
+        onSkipped: (List<String>) -> Unit = {},
+        onSkippedIndices: (List<Int>) -> Unit = {}
     ): File {
         val outDoc = AndroidPdfDocument()
         try {
             val total = files.size
             var added = 0
             val skipped = mutableListOf<String>()
+            val skippedIndices = mutableListOf<Int>()
 
             files.forEachIndexed { index, imgFile ->
                 currentCoroutineContext().ensureActive()
@@ -72,6 +74,7 @@ class PdfConversionEngine(private val context: Context) {
                     // An unreadable image is left out, but the caller is told: a file that silently
                     // loses pages must not be presented as a complete conversion.
                     skipped.add(imgFile.name)
+                    skippedIndices.add(index)
                     return@forEachIndexed
                 }
 
@@ -87,6 +90,7 @@ class PdfConversionEngine(private val context: Context) {
                 )
                 if (bitmap == null) {
                     skipped.add(imgFile.name)
+                    skippedIndices.add(index)
                     return@forEachIndexed
                 }
 
@@ -121,11 +125,19 @@ class PdfConversionEngine(private val context: Context) {
             if (added == 0) {
                 throw IllegalArgumentException("None of the selected files could be decoded as an image.")
             }
-            if (skipped.isNotEmpty()) onSkipped(skipped.toList())
+            if (skipped.isNotEmpty()) {
+                onSkipped(skipped.toList())
+                onSkippedIndices(skippedIndices.toList())
+            }
 
             val outFile = createTempOutputFile("converted", "pdf")
-            FileOutputStream(outFile).use { outDoc.writeTo(it) }
-            return outFile
+            try {
+                FileOutputStream(outFile).use { outDoc.writeTo(it) }
+                return outFile
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                throw t
+            }
         } finally {
             // A document abandoned half way through used to leak its native pages.
             outDoc.close()
@@ -198,11 +210,21 @@ class PdfConversionEngine(private val context: Context) {
     }
 
     suspend fun textOrCsvToPdf(file: File, onProgress: (ToolProgress) -> Unit): File {
-        val lines = file.readLines()
-        return renderTextToPdf(lines, onProgress)
+        return file.bufferedReader().useLines { lineSeq ->
+            renderTextSequenceToPdf(lineSeq, totalLinesHint = -1, onProgress = onProgress)
+        }
     }
 
     suspend fun renderTextToPdf(lines: List<String>, onProgress: (ToolProgress) -> Unit): File {
+        val effectiveLines = if (lines.isEmpty()) listOf("[Document has no extractable text content]") else lines
+        return renderTextSequenceToPdf(effectiveLines.asSequence(), totalLinesHint = effectiveLines.size, onProgress = onProgress)
+    }
+
+    private suspend fun renderTextSequenceToPdf(
+        lines: Sequence<String>,
+        totalLinesHint: Int,
+        onProgress: (ToolProgress) -> Unit
+    ): File {
         val outDoc = AndroidPdfDocument()
         val pageWidth = PageSizeFormat.A4.widthPt.toInt()
         val pageHeight = PageSizeFormat.A4.heightPt.toInt()
@@ -257,46 +279,69 @@ class PdfConversionEngine(private val context: Context) {
             return wrapped
         }
 
-        val effectiveLines = if (lines.isEmpty()) listOf("[Document has no extractable text content]") else lines
-
         var pageNum = 1
-        var currentPage = outDoc.startPage(AndroidPdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-        var canvas = currentPage.canvas
-        var currentY = margin + 18f
+        var currentPage: AndroidPdfDocument.Page? = null
+        var outFile: File? = null
+        try {
+            currentPage = outDoc.startPage(AndroidPdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+            var canvas = currentPage.canvas
+            var currentY = margin + 18f
 
-        val totalLines = effectiveLines.size
-        effectiveLines.forEachIndexed { idx, rawLine ->
-            currentCoroutineContext().ensureActive()
+            var sawAnyLine = false
+            fun renderSingleLine(rawLine: String, idx: Int) {
+                val isHeading = rawLine.startsWith("##") || rawLine.startsWith("[Sheet:") || rawLine.startsWith("[Slide")
+                val paint = if (isHeading) headingPaint else bodyPaint
+                val lineHeight = if (isHeading) 22f else 17f
 
-            val isHeading = rawLine.startsWith("##") || rawLine.startsWith("[Sheet:") || rawLine.startsWith("[Slide")
-            val paint = if (isHeading) headingPaint else bodyPaint
-            val lineHeight = if (isHeading) 22f else 17f
+                val wrappedParts = wrapLine(rawLine, paint, printableWidth)
+                for (part in wrappedParts) {
+                    if (currentY + lineHeight > pageHeight - margin) {
+                        outDoc.finishPage(currentPage)
+                        pageNum++
+                        currentPage = outDoc.startPage(AndroidPdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+                        canvas = currentPage!!.canvas
+                        currentY = margin + lineHeight
+                    }
 
-            val wrappedParts = wrapLine(rawLine, paint, printableWidth)
-            for (part in wrappedParts) {
-                if (currentY + lineHeight > pageHeight - margin) {
-                    outDoc.finishPage(currentPage)
-                    pageNum++
-                    currentPage = outDoc.startPage(AndroidPdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-                    canvas = currentPage.canvas
-                    currentY = margin + lineHeight
+                    canvas.drawText(part, margin, currentY, paint)
+                    currentY += lineHeight
                 }
 
-                canvas.drawText(part, margin, currentY, paint)
-                currentY += lineHeight
+                if (idx % 20 == 0) {
+                    val pct = if (totalLinesHint > 0) {
+                        20 + ((idx.toFloat() / totalLinesHint) * 70).toInt()
+                    } else {
+                        (20 + (pageNum * 4)).coerceAtMost(88)
+                    }
+                    onProgress(ToolProgress(idx, totalLinesHint.coerceAtLeast(idx + 1), pct, "Writing page $pageNum...", false))
+                }
             }
 
-            if (idx % 20 == 0) {
-                val pct = 20 + ((idx.toFloat() / totalLines) * 70).toInt()
-                onProgress(ToolProgress(idx, totalLines, pct, "Writing page $pageNum...", false))
+            lines.forEachIndexed { idx, rawLine ->
+                currentCoroutineContext().ensureActive()
+                sawAnyLine = true
+                renderSingleLine(rawLine, idx)
             }
+            if (!sawAnyLine) {
+                currentCoroutineContext().ensureActive()
+                renderSingleLine("[Document has no extractable text content]", 0)
+            }
+
+            currentPage?.let {
+                outDoc.finishPage(it)
+                currentPage = null
+            }
+            val writtenFile = createTempOutputFile("text_converted", "pdf")
+            outFile = writtenFile
+            FileOutputStream(writtenFile).use { outDoc.writeTo(it) }
+            return writtenFile
+        } catch (t: Throwable) {
+            outFile?.let { runCatching { if (it.exists()) it.delete() } }
+            throw t
+        } finally {
+            currentPage?.let { runCatching { outDoc.finishPage(it) } }
+            runCatching { outDoc.close() }
         }
-
-        outDoc.finishPage(currentPage)
-        val outFile = createTempOutputFile("text_converted", "pdf")
-        FileOutputStream(outFile).use { outDoc.writeTo(it) }
-        outDoc.close()
-        return outFile
     }
 
     // -------------------------------------------------------------
@@ -379,10 +424,15 @@ class PdfConversionEngine(private val context: Context) {
                     }
 
                     val outFile = createTempOutputFile("stitched_long_image", ext)
-                    FileOutputStream(outFile).use { fos ->
-                        stitchedBitmap.compress(compressFormat, quality, fos)
+                    try {
+                        FileOutputStream(outFile).use { fos ->
+                            stitchedBitmap.compress(compressFormat, quality, fos)
+                        }
+                        return outFile
+                    } catch (t: Throwable) {
+                        runCatching { if (outFile.exists()) outFile.delete() }
+                        throw t
                     }
-                    return outFile
                 } finally {
                     if (!stitchedBitmap.isRecycled) {
                         stitchedBitmap.recycle()
@@ -391,35 +441,40 @@ class PdfConversionEngine(private val context: Context) {
             }
 
             val zipFile = createTempOutputFile("rendered_images", "zip")
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
-                for (p in 0 until totalPages) {
-                    currentCoroutineContext().ensureActive()
-                    val page = srcDoc.loadPage(p)
-                    try {
-                        val bounds = page.bounds
-                        val effectiveScale = cappedRenderScale(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0, scale)
-                        val pixmap = page.toPixmap(Matrix(effectiveScale, effectiveScale), ColorSpace.DeviceRGB, true)
+            try {
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
+                    for (p in 0 until totalPages) {
+                        currentCoroutineContext().ensureActive()
+                        val page = srcDoc.loadPage(p)
                         try {
-                            val bitmap = Bitmap.createBitmap(pixmap.pixels, pixmap.width, pixmap.height, Bitmap.Config.ARGB_8888)
+                            val bounds = page.bounds
+                            val effectiveScale = cappedRenderScale(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0, scale)
+                            val pixmap = page.toPixmap(Matrix(effectiveScale, effectiveScale), ColorSpace.DeviceRGB, true)
                             try {
-                                zos.putNextEntry(ZipEntry(String.format(java.util.Locale.ROOT, "page_%03d.$ext", p + 1)))
-                                bitmap.compress(compressFormat, quality, zos)
-                                zos.closeEntry()
+                                val bitmap = Bitmap.createBitmap(pixmap.pixels, pixmap.width, pixmap.height, Bitmap.Config.ARGB_8888)
+                                try {
+                                    zos.putNextEntry(ZipEntry(String.format(java.util.Locale.ROOT, "page_%03d.$ext", p + 1)))
+                                    bitmap.compress(compressFormat, quality, zos)
+                                    zos.closeEntry()
+                                } finally {
+                                    bitmap.recycle()
+                                }
                             } finally {
-                                bitmap.recycle()
+                                pixmap.destroy()
                             }
                         } finally {
-                            pixmap.destroy()
+                            page.destroy()
                         }
-                    } finally {
-                        page.destroy()
-                    }
 
-                    val pct = 10 + (((p + 1).toFloat() / totalPages) * 80).toInt()
-                    onProgress(ToolProgress(p + 1, totalPages, pct, "Rendering page ${p + 1} of $totalPages...", false))
+                        val pct = 10 + (((p + 1).toFloat() / totalPages) * 80).toInt()
+                        onProgress(ToolProgress(p + 1, totalPages, pct, "Rendering page ${p + 1} of $totalPages...", false))
+                    }
                 }
+                return zipFile
+            } catch (t: Throwable) {
+                runCatching { if (zipFile.exists()) zipFile.delete() }
+                throw t
             }
-            return zipFile
         } finally {
             srcDoc.destroy()
         }
@@ -437,20 +492,25 @@ class PdfConversionEngine(private val context: Context) {
             for (p in 0 until totalPages) {
                 currentCoroutineContext().ensureActive()
                 val page = srcDoc.loadPage(p)
-                val st = page.toStructuredText()
                 val pageSb = StringBuilder()
-
-                for (block in st.blocks) {
-                    for (line in block.lines) {
-                        for (charItem in line.chars) {
-                            pageSb.appendCodePoint(charItem.c)
+                try {
+                    val st = page.toStructuredText()
+                    try {
+                        for (block in st.blocks) {
+                            for (line in block.lines) {
+                                for (charItem in line.chars) {
+                                    pageSb.appendCodePoint(charItem.c)
+                                }
+                                pageSb.append("\n")
+                            }
+                            pageSb.append("\n")
                         }
-                        pageSb.append("\n")
+                    } finally {
+                        st.destroy()
                     }
-                    pageSb.append("\n")
+                } finally {
+                    page.destroy()
                 }
-                st.destroy()
-                page.destroy()
 
                 var pageStr = pageSb.toString().trim()
                 if (pageStr.isBlank()) {
@@ -472,7 +532,8 @@ class PdfConversionEngine(private val context: Context) {
                     }
                     pageStr = try {
                         engine.recognizeText(bmp).trim()
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         failedOcrPages.add(p + 1)
                         ""
                     } finally {
@@ -515,18 +576,24 @@ class PdfConversionEngine(private val context: Context) {
             for (p in 0 until totalPages) {
                 currentCoroutineContext().ensureActive()
                 val page = srcDoc.loadPage(p)
-                val st = page.toStructuredText()
                 val before = paragraphs.size
-                for (b in st.blocks) {
-                    val pText = StringBuilder()
-                    for (l in b.lines) {
-                        for (c in l.chars) pText.appendCodePoint(c.c)
-                        pText.append(" ")
+                try {
+                    val st = page.toStructuredText()
+                    try {
+                        for (b in st.blocks) {
+                            val pText = StringBuilder()
+                            for (l in b.lines) {
+                                for (c in l.chars) pText.appendCodePoint(c.c)
+                                pText.append(" ")
+                            }
+                            if (pText.isNotBlank()) paragraphs.add(pText.toString().trim())
+                        }
+                    } finally {
+                        st.destroy()
                     }
-                    if (pText.isNotBlank()) paragraphs.add(pText.toString().trim())
+                } finally {
+                    page.destroy()
                 }
-                st.destroy()
-                page.destroy()
 
                 if (paragraphs.size == before) {
                     // A scanned page in an otherwise selectable document used to be left out: OCR
@@ -547,7 +614,8 @@ class PdfConversionEngine(private val context: Context) {
                     }
                     val ocrText = try {
                         engine.recognizeText(bmp)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         failedOcrPages.add(p + 1)
                         ""
                     } finally {
@@ -575,41 +643,46 @@ class PdfConversionEngine(private val context: Context) {
 
             // Create valid OOXML DOCX ZIP
             val outFile = createTempOutputFile("converted", "docx")
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
-                // [Content_Types].xml
-                zos.putNextEntry(ZipEntry("[Content_Types].xml"))
-                zos.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            try {
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
+                    // [Content_Types].xml
+                    zos.putNextEntry(ZipEntry("[Content_Types].xml"))
+                    zos.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 </Types>""".toByteArray())
-                zos.closeEntry()
+                    zos.closeEntry()
 
-                // _rels/.rels
-                zos.putNextEntry(ZipEntry("_rels/.rels"))
-                zos.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                    // _rels/.rels
+                    zos.putNextEntry(ZipEntry("_rels/.rels"))
+                    zos.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>""".toByteArray())
-                zos.closeEntry()
+                    zos.closeEntry()
 
-                // word/document.xml
-                zos.putNextEntry(ZipEntry("word/document.xml"))
-                val docXml = StringBuilder()
-                docXml.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                    // word/document.xml
+                    zos.putNextEntry(ZipEntry("word/document.xml"))
+                    val docXml = StringBuilder()
+                    docXml.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>""")
-                for (para in paragraphs) {
-                    val escaped = sanitizeXml(para)
-                    docXml.append("<w:p><w:r><w:t xml:space=\"preserve\">$escaped</w:t></w:r></w:p>")
-                }
-                docXml.append("""  </w:body>
+                    for (para in paragraphs) {
+                        val escaped = sanitizeXml(para)
+                        docXml.append("<w:p><w:r><w:t xml:space=\"preserve\">$escaped</w:t></w:r></w:p>")
+                    }
+                    docXml.append("""  </w:body>
 </w:document>""")
-                zos.write(docXml.toString().toByteArray())
-                zos.closeEntry()
+                    zos.write(docXml.toString().toByteArray())
+                    zos.closeEntry()
+                }
+                return outFile
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                throw t
             }
-            return outFile
         } finally {
             ocrEngine?.close()
             srcDoc.destroy()
@@ -661,9 +734,9 @@ class PdfConversionEngine(private val context: Context) {
                             }
                         }
                     }
-                }
+                }.onFailure { if (it is CancellationException) throw it }
 
-                // Step 2: Extract text and fallback renders if no embedded XObjects found
+                // Step 2: Extract text and fallback renders/OCR when needed
                 OcrEngine(context).use { ocrEngine ->
                     for (p in 0 until totalPages) {
                         currentCoroutineContext().ensureActive()
@@ -685,17 +758,19 @@ class PdfConversionEngine(private val context: Context) {
                                     fullText.append(pageText).append("\n\n")
                                 }
 
-                                // If document had no embedded individual images (e.g. raster scan), export full page
-                                if (extractedImagesCount == 0) {
+                                // Render the page when no embedded images were found OR when OCR is needed for a scanned page.
+                                if (extractedImagesCount == 0 || pageText.isBlank()) {
                                     val bounds = page.bounds
                                     val renderScale = cappedRenderScale(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0, 2.0f)
                                     val pixmap = page.toPixmap(Matrix(renderScale, renderScale), ColorSpace.DeviceRGB, true)
                                     try {
                                         val bmp = Bitmap.createBitmap(pixmap.pixels, pixmap.width, pixmap.height, Bitmap.Config.ARGB_8888)
                                         try {
-                                            zos.putNextEntry(ZipEntry(String.format(java.util.Locale.ROOT, "images/page_%03d.png", p + 1)))
-                                            bmp.compress(Bitmap.CompressFormat.PNG, 95, zos)
-                                            zos.closeEntry()
+                                            if (extractedImagesCount == 0) {
+                                                zos.putNextEntry(ZipEntry(String.format(java.util.Locale.ROOT, "images/page_%03d.png", p + 1)))
+                                                bmp.compress(Bitmap.CompressFormat.PNG, 95, zos)
+                                                zos.closeEntry()
+                                            }
 
                                             if (pageText.isBlank()) {
                                                 val ocrText = try {
@@ -737,6 +812,9 @@ class PdfConversionEngine(private val context: Context) {
             }
 
             return zipFile
+        } catch (t: Throwable) {
+            runCatching { if (zipFile.exists()) zipFile.delete() }
+            throw t
         } finally {
             srcDoc.destroy()
         }

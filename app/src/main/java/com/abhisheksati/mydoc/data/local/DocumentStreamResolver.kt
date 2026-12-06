@@ -73,38 +73,40 @@ object DocumentStreamResolver {
                 val cacheName = DocumentIdentity.savedDocsName(uri.toString(), displayName)
                 val backupFile = File(savedDocsDir, cacheName)
                 val metaFile = File(savedDocsDir, "$cacheName.meta")
-                if (streamResult.source != "saved_docs_key") {
-                    val tmpBackup = File(savedDocsDir, "$cacheName.${java.util.UUID.randomUUID()}.tmp")
-                    try {
-                        targetCacheFile.copyTo(tmpBackup, overwrite = true)
-                        if (tmpBackup.exists() && tmpBackup.length() > 0L) {
-                            if (!tmpBackup.renameTo(backupFile)) {
-                                tmpBackup.copyTo(backupFile, overwrite = true)
-                                tmpBackup.delete()
-                            }
-                            val now = System.currentTimeMillis()
-                            backupFile.setLastModified(now)
-                            val stamp = sourceStamp(context, uri)
-                            val metaTmp = File(savedDocsDir, "${metaFile.name}.${java.util.UUID.randomUUID()}.tmp")
-                            try {
-                                metaTmp.writeText(OfflineCopyPolicy.format(
-                                    OfflineCopyStamp(stamp.first, stamp.second)
-                                ))
-                                if (!metaTmp.renameTo(metaFile)) {
-                                    metaTmp.copyTo(metaFile, overwrite = true)
-                                    metaTmp.delete()
+                val stamp = if (streamResult.source != "saved_docs_key") sourceStamp(context, uri) else null
+                synchronized(savedDocsLock) {
+                    if (streamResult.source != "saved_docs_key") {
+                        val tmpBackup = File(savedDocsDir, "$cacheName.${java.util.UUID.randomUUID()}.tmp")
+                        try {
+                            targetCacheFile.copyTo(tmpBackup, overwrite = true)
+                            if (tmpBackup.exists() && tmpBackup.length() > 0L) {
+                                if (!tmpBackup.renameTo(backupFile)) {
+                                    tmpBackup.copyTo(backupFile, overwrite = true)
+                                    tmpBackup.delete()
                                 }
-                            } finally {
-                                if (metaTmp.exists()) metaTmp.delete()
+                                val now = System.currentTimeMillis()
+                                backupFile.setLastModified(now)
+                                val metaTmp = File(savedDocsDir, "${metaFile.name}.${java.util.UUID.randomUUID()}.tmp")
+                                try {
+                                    metaTmp.writeText(OfflineCopyPolicy.format(
+                                        OfflineCopyStamp(stamp!!.first, stamp.second)
+                                    ))
+                                    if (!metaTmp.renameTo(metaFile)) {
+                                        metaTmp.copyTo(metaFile, overwrite = true)
+                                        metaTmp.delete()
+                                    }
+                                } finally {
+                                    if (metaTmp.exists()) metaTmp.delete()
+                                }
                             }
+                        } finally {
+                            if (tmpBackup.exists()) tmpBackup.delete()
                         }
-                    } finally {
-                        if (tmpBackup.exists()) tmpBackup.delete()
+                    } else if (backupFile.isFile) {
+                        touchSavedCopyLocked(backupFile)
                     }
-                } else {
-                    touchSavedCopy(backupFile)
+                    trimSavedDocsCacheLocked(savedDocsDir)
                 }
-                trimSavedDocsCache(savedDocsDir)
             } catch (_: Exception) {}
 
             ResolvedDocument(
@@ -186,41 +188,39 @@ object DocumentStreamResolver {
         try {
             val savedDocsDir = File(context.filesDir, "saved_docs")
             if (savedDocsDir.exists() && savedDocsDir.isDirectory) {
-                val files = savedDocsDir.listFiles() ?: emptyArray()
-
-                // Only a committed copy whose name carries this exact URI identity counts; a similar
-                // display name never matches. Staging and incomplete files are excluded.
-                val byKey = files.firstOrNull {
-                    !OfflineCopyPolicy.isMetaFile(it.name) &&
-                    !it.name.endsWith(".tmp") &&
-                    !it.name.contains(".tmp") &&
-                    !it.name.endsWith(".part") &&
-                    DocumentIdentity.isSavedCopyOf(it, uriString)
+                val stream = synchronized(savedDocsLock) {
+                    val files = savedDocsDir.listFiles() ?: emptyArray()
+                    val byKey = files.firstOrNull {
+                        !OfflineCopyPolicy.isMetaFile(it.name) &&
+                        !it.name.endsWith(".tmp") &&
+                        !it.name.contains(".tmp") &&
+                        !it.name.endsWith(".part") &&
+                        DocumentIdentity.isSavedCopyOf(it, uriString)
+                    }
+                    byKey?.let {
+                        touchSavedCopyLocked(it)
+                        FileInputStream(it)
+                    }
                 }
-                if (byKey != null) {
-                    touchSavedCopy(byKey)
-                    return StreamResult(FileInputStream(byKey), null, "saved_docs_key")
+                if (stream != null) {
+                    return StreamResult(stream, null, "saved_docs_key")
                 }
             }
-        } catch (e: Throwable) {}
+        } catch (_: Throwable) {}
 
         // Tier 3: Parse MediaStore ID from MediaDocumentsProvider
-        // e.g. content://com.android.providers.media.documents/document/document%3A9637 or document:9637
         try {
-            // Only the platform's own media/download providers use a bare numeric `document:<id>`
-            // this way. A custom or cloud provider's opaque id must not be reinterpreted as a
-            // MediaStore row - that resolves to a different local file than the one that was asked
-            // for, which is document-identity confusion, not a fallback.
             val authority = runCatching { uri.authority }.getOrNull().orEmpty()
             val isPlatformMediaProvider =
                 authority == MediaStore.AUTHORITY ||
                     authority == "com.android.providers.media.documents" ||
                     authority == "com.android.providers.downloads.documents"
-            if (isPlatformMediaProvider &&
-                (uriString.contains("document%3A") || uriString.contains("document:"))
-            ) {
-                val idStr = uriString.substringAfterLast("%3A").substringAfterLast(":")
-                val id = idStr.toLongOrNull()
+            val docId = if (isPlatformMediaProvider) {
+                runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+                    ?: uri.encodedPath?.let { Uri.decode(it) }?.substringAfterLast('/')
+            } else null
+            if (isPlatformMediaProvider && docId != null && docId.contains("document:")) {
+                val id = docId.substringAfterLast("document:").toLongOrNull()
                 if (id != null) {
                     val cr = runCatching { context.contentResolver }.getOrNull()
                     if (cr != null) {
@@ -334,12 +334,16 @@ object DocumentStreamResolver {
     const val MAX_SAVED_DOCS_COUNT = 50
     const val MAX_SAVED_DOCS_BYTES = 100L * 1024 * 1024 // 100 MB
 
+    private val savedDocsLock = Any()
+
     /**
      * Mark [copy] as just used for cache trimming. The stamp lives on the meta sidecar: the copy's
      * own modification time is its content identity, and moving it on every read made the text
      * indexer treat an unchanged document as edited and re-extract it on every open.
      */
-    fun touchSavedCopy(copy: File) {
+    fun touchSavedCopy(copy: File) = synchronized(savedDocsLock) { touchSavedCopyLocked(copy) }
+
+    private fun touchSavedCopyLocked(copy: File) {
         val meta = java.io.File(copy.parentFile, OfflineCopyPolicy.metaFileFor(copy.name))
         if (meta.exists()) meta.setLastModified(System.currentTimeMillis())
         else copy.setLastModified(System.currentTimeMillis())
@@ -350,7 +354,11 @@ object DocumentStreamResolver {
         return if (meta.exists()) meta.lastModified() else copy.lastModified()
     }
 
-    fun trimSavedDocsCache(savedDocsDir: File) {
+    fun trimSavedDocsCache(savedDocsDir: File) = synchronized(savedDocsLock) {
+        trimSavedDocsCacheLocked(savedDocsDir)
+    }
+
+    private fun trimSavedDocsCacheLocked(savedDocsDir: File) {
         // The sidecars are bookkeeping, not cached documents: they must not occupy a slot in the
         // count or the byte budget, and they go away with the copy they describe.
         val all = savedDocsDir.listFiles()?.filter { it.isFile } ?: return

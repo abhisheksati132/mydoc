@@ -11,8 +11,10 @@ class TileBitmapCache(
     private val maxMemoryBytes: Int = (Runtime.getRuntime().maxMemory() / 4).toInt().coerceIn(16 * 1024 * 1024, 96 * 1024 * 1024)
 ) {
 
+    private data class CachedBitmap(val bitmap: Bitmap, val byteSize: Int)
+
     private val lock = Any()
-    private val cache = ByteBoundedLru<Bitmap> { runCatching { it.byteCount }.getOrDefault(0) }
+    private val cache = ByteBoundedLru<CachedBitmap> { it.byteSize }
 
     init {
         register(this)
@@ -44,11 +46,12 @@ class TileBitmapCache(
 
     fun get(pageIndex: Int, scale: Float, mode: ReadingMode): Bitmap? = synchronized(lock) {
         val key = cacheKey(pageIndex, scale, mode)
-        val bmp = cache[key]
+        val entry = cache[key]
+        val bmp = entry?.bitmap
         if (bmp != null && runCatching { !bmp.isRecycled }.getOrDefault(true)) {
             bmp
         } else {
-            if (bmp != null) {
+            if (entry != null) {
                 cache.remove(key)
             }
             null
@@ -57,7 +60,8 @@ class TileBitmapCache(
 
     fun put(pageIndex: Int, scale: Float, mode: ReadingMode, bitmap: Bitmap) = synchronized(lock) {
         if (runCatching { !bitmap.isRecycled }.getOrDefault(true)) {
-            cache.put(cacheKey(pageIndex, scale, mode), bitmap)
+            val bytes = runCatching { bitmap.byteCount }.getOrDefault(0).coerceAtLeast(0)
+            cache.put(cacheKey(pageIndex, scale, mode), CachedBitmap(bitmap, bytes))
             cache.trimTo(maxMemoryBytes)
         }
     }
@@ -84,7 +88,7 @@ class TileBitmapCache(
     }
 
     private fun cacheKey(pageIndex: Int, scale: Float, mode: ReadingMode): String {
-        val roundedScale = (scale * 10).toInt() / 10f
+        val roundedScale = (scale * 100).toInt() / 100f
         return "${pageIndex}_${roundedScale}_${mode.name}"
     }
 }

@@ -109,14 +109,14 @@ internal object Biff8Reader {
         strings: List<String>
     ): SheetData {
         val name = boundsheetName(workbook, boundsheet)
-        val ply = u32(workbook, boundsheet.start).toInt()
+        val ply = u32(workbook, boundsheet.start)
         val cells = HashMap<Pair<Int, Int>, String>()
         val merges = ArrayList<CellRange>()
         var maxRow = 0
         var maxCol = 0
         var truncated = false
 
-        var i = records.indexOfFirst { it.start - 4 >= ply }
+        var i = records.indexOfFirst { (it.start - 4).toLong() >= ply }
         if (i < 0) return SheetData(name = name, parseFailure = "This sheet's data is not in the file.")
         var pendingFormula: Pair<Int, Int>? = null
         var entered = false
@@ -223,7 +223,10 @@ internal object Biff8Reader {
                 }
 
                 STRING -> {
-                    val target = pendingFormula ?: break
+                    val target = pendingFormula ?: run {
+                        i++
+                        continue
+                    }
                     val count = u16(workbook, record.start)
                     val flags = workbook.getOrElse(record.start + 2) { 0 }.toInt() and 0xFF
                     val text = if (flags and 0x01 != 0) {

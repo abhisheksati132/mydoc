@@ -20,18 +20,19 @@ import com.abhisheksati.mydoc.designsystem.tokens.AppTheme
 @Composable
 internal fun PaperCompanion(icon: ImageVector) {
     val colors = AppTheme.colors
+    val foldPath = androidx.compose.runtime.remember { Path() }
     Box(Modifier.size(112.dp, 94.dp), contentAlignment = Alignment.BottomEnd) {
         Canvas(Modifier.matchParentSize()) {
             val unit = size.width / 112f
             fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
             drawCircle(colors.accent.copy(alpha = 0.10f), 43 * unit, point(52f, 46f))
             drawRoundRect(colors.accent, point(28f, 13f), Size(49 * unit, 62 * unit), CornerRadius(12 * unit))
-            drawPath(Path().apply {
-                moveTo(61 * unit, 13 * unit)
-                lineTo(76 * unit, 13 * unit)
-                lineTo(76 * unit, 29 * unit)
-                close()
-            }, colors.accentVariant)
+            foldPath.reset()
+            foldPath.moveTo(61 * unit, 13 * unit)
+            foldPath.lineTo(76 * unit, 13 * unit)
+            foldPath.lineTo(76 * unit, 29 * unit)
+            foldPath.close()
+            drawPath(foldPath, colors.onAccent.copy(alpha = 0.28f))
             for (x in listOf(43f, 62f)) {
                 drawOval(colors.onAccent, point(x - 2.5f, 38f), Size(5 * unit, 8 * unit))
                 drawCircle(colors.accentAmber, 2.5f * unit, point(x - 3f, 51f))

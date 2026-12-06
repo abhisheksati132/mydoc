@@ -110,13 +110,24 @@ class SpreadsheetViewModel(
                 _uiState.update {
                     it.copy(isLoading = false, errorMessage = e.message, failure = e.failure)
                 }
-            } catch (e: Exception) {
+            } catch (e: SecurityException) {
                 if (generation != loadGeneration) return@launch
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         errorMessage = UserMessages.readFailure("SpreadsheetViewModel", e).resolve(context),
-                        failure = com.abhisheksati.mydoc.domain.model.LoadFailure.CORRUPT_DOCUMENT
+                        failure = com.abhisheksati.mydoc.domain.model.LoadFailure.PERMISSION_EXPIRED
+                    )
+                }
+            } catch (e: Exception) {
+                if (generation != loadGeneration) return@launch
+                val isPerm = UserMessages.isPermissionFailure(e)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = UserMessages.readFailure("SpreadsheetViewModel", e).resolve(context),
+                        failure = if (isPerm) com.abhisheksati.mydoc.domain.model.LoadFailure.PERMISSION_EXPIRED
+                        else com.abhisheksati.mydoc.domain.model.LoadFailure.CORRUPT_DOCUMENT
                     )
                 }
             }
@@ -124,18 +135,19 @@ class SpreadsheetViewModel(
     }
 
     fun selectSheet(index: Int) {
-        if (index in _uiState.value.model.sheets.indices) {
+        val sheets = _uiState.value.model.sheets
+        val doc = activeDocument
+        if (index in sheets.indices) {
             _uiState.update { it.copy(selectedSheetIndex = index, selectedCell = null) }
-            if (com.abhisheksati.mydoc.domain.model.DocumentFormats.viewerFor(activeDocument.extension) !=
+            if (com.abhisheksati.mydoc.domain.model.DocumentFormats.viewerFor(doc.extension) !=
                 com.abhisheksati.mydoc.domain.model.ViewerKind.SPREADSHEET_GRID) return
             viewModelScope.launch {
-                val app = context.applicationContext as? com.abhisheksati.mydoc.MyDocApp
-                app?.documentRepository?.updatePageProgress(activeDocument.uri, index, _uiState.value.model.sheets.size)
-                app?.documentRepository?.saveViewState(
-                    com.abhisheksati.mydoc.domain.model.ViewState(
-                        uri = activeDocument.uri,
-                        lastPage = index
-                    )
+                val repo = (context.applicationContext as? com.abhisheksati.mydoc.MyDocApp)?.documentRepository ?: return@launch
+                repo.updatePageProgress(doc.uri, index, sheets.size)
+                val existing = repo.getViewState(doc.uri)
+                repo.saveViewState(
+                    (existing ?: com.abhisheksati.mydoc.domain.model.ViewState(uri = doc.uri))
+                        .copy(lastPage = index)
                 )
             }
         }

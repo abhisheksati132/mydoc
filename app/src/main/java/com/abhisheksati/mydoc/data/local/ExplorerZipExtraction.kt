@@ -153,18 +153,26 @@ class ExplorerZipExtraction(
         for (entry in entries) {
             currentCoroutineContext().ensureActive()
             if (currentCached + requiredBytes <= cacheLimit) break
-            val entrySize = if (entry.isDirectory) {
-                entry.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
-            } else {
-                entry.length()
-            }
-            entry.deleteRecursively()
+            val entrySize = cachedBytes(entry)
+            deleteNoFollow(entry)
             currentCached = (currentCached - entrySize).coerceAtLeast(0L)
         }
     }
 
+    private fun deleteNoFollow(target: File) {
+        val path = target.toPath()
+        if (Files.isSymbolicLink(path) || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+            runCatching { Files.deleteIfExists(path) }
+            return
+        }
+        target.listFiles()?.forEach { child -> deleteNoFollow(child) }
+        runCatching { Files.deleteIfExists(path) }
+    }
+
     private suspend fun cachedBytes(root: File): Long {
         if (!root.exists()) return 0L
+        if (Files.isSymbolicLink(root.toPath())) return 0L
+        if (root.isFile) return runCatching { Files.size(root.toPath()) }.getOrDefault(0L)
         var bytes = 0L
         var visited = 0
         try {
@@ -173,7 +181,8 @@ class ExplorerZipExtraction(
                 while (iterator.hasNext()) {
                     currentCoroutineContext().ensureActive()
                     val path = iterator.next()
-                    if (++visited > 10_000 || Files.isSymbolicLink(path)) break
+                    if (++visited > 10_000) break
+                    if (Files.isSymbolicLink(path)) continue
                     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                         val size = runCatching { Files.size(path) }.getOrDefault(0L)
                         bytes += size
@@ -181,8 +190,7 @@ class ExplorerZipExtraction(
                 }
             }
         } catch (_: Throwable) {
-            // Fall back to standard file walk if Files.walk encounters an IO failure
-            bytes = root.walkBottomUp().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
+            bytes = 0L
         }
         return bytes
     }

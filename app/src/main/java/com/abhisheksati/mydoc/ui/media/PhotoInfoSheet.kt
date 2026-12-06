@@ -47,8 +47,6 @@ fun PhotoInfoSheet(
     val colors = LocalAppColors.current
     val typography = LocalAppTypography.current
 
-    val isOled = LocalIsOled.current
-
     AppModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,

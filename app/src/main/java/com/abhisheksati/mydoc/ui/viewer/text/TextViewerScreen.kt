@@ -112,28 +112,27 @@ private fun buildInlineSpan(
     mono: FontFamily,
     highlight: SpanStyle,
 ): AnnotatedString = buildAnnotatedString {
-    val lowerQuery = query.lowercase()
     var plainFrom = 0
-    fun appendPlain(end: Int) {
-        if (end <= plainFrom) return
-        val segment = raw.substring(plainFrom, end)
+    fun appendHighlighted(segment: String, activeStyle: SpanStyle) {
         var from = 0
         while (from < segment.length) {
             val hit = if (query.isNotBlank()) segment.indexOf(query, from, ignoreCase = true) else -1
             if (hit == -1) {
-                withStyle(base) { append(segment.substring(from)) }
+                withStyle(activeStyle) { append(segment.substring(from)) }
                 break
             }
-            if (hit > from) withStyle(base) { append(segment.substring(from, hit)) }
+            if (hit > from) withStyle(activeStyle) { append(segment.substring(from, hit)) }
             val end = minOf(hit + query.length, segment.length)
-            withStyle(base.copy(background = highlight.background, color = highlight.color)) {
+            withStyle(activeStyle.copy(background = highlight.background, color = highlight.color)) {
                 append(segment.substring(hit, end))
             }
             from = end
         }
     }
     mdInlineRegex.findAll(raw).forEach { match ->
-        appendPlain(match.range.first)
+        if (match.range.first > plainFrom) {
+            appendHighlighted(raw.substring(plainFrom, match.range.first), base)
+        }
         val token = match.value
         val body = when {
             token.startsWith("***") && token.endsWith("***") && token.length > 6 ->
@@ -157,10 +156,12 @@ private fun buildInlineSpan(
                 textDecoration = if (token.startsWith("~~")) TextDecoration.LineThrough else base.textDecoration,
             )
         }
-        withStyle(style) { append(text) }
+        appendHighlighted(text, style)
         plainFrom = match.range.last + 1
     }
-    appendPlain(raw.length)
+    if (plainFrom < raw.length) {
+        appendHighlighted(raw.substring(plainFrom), base)
+    }
 }
 
 private fun buildHtmlSpan(
@@ -230,6 +231,12 @@ fun TextViewerScreen(
     var isSearchOpen by remember(document.uri) { mutableStateOf(false) }
     var searchQuery by remember(document.uri) { mutableStateOf("") }
     var currentMatchIndex by remember(document.uri) { mutableIntStateOf(-1) }
+
+    androidx.activity.compose.BackHandler(enabled = isSearchOpen) {
+        isSearchOpen = false
+        searchQuery = ""
+        currentMatchIndex = -1
+    }
 
     val showLineNumbers by remember { mutableStateOf(true) }
     var isTtsVisible by remember(document.uri) { mutableStateOf(false) }
@@ -766,11 +773,8 @@ fun TextViewerScreen(
                             val query = searchQuery.trim()
                             if (query.isNotEmpty() && line.contains(query, ignoreCase = true)) {
                                 var startIndex = 0
-                                val lowerLine = line.lowercase()
-                                val lowerQuery = query.lowercase()
-
                                 while (startIndex < line.length) {
-                                    val matchIndex = lowerLine.indexOf(lowerQuery, startIndex)
+                                    val matchIndex = line.indexOf(query, startIndex, ignoreCase = true)
                                     if (matchIndex != -1) {
                                         append(line.substring(startIndex, matchIndex))
                                         withStyle(SpanStyle(background = DocumentCanvasColors.searchHighlight, color = textColor)) {

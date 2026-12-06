@@ -14,6 +14,7 @@
 #endif
 
 static char *path_bytes(JNIEnv *env, jbyteArray bytes) {
+    if (bytes == NULL) { errno = EINVAL; return NULL; }
     const jsize size = (*env)->GetArrayLength(env, bytes);
     if (size <= 0 || size > PATH_MAX) { errno = EINVAL; return NULL; }
     char *value = calloc((size_t)size + 1, 1);
@@ -97,6 +98,8 @@ JNIEXPORT jint JNICALL Java_com_abhisheksati_mydoc_data_archive_ArchiveNativeFil
     if (from_name == NULL || to_name == NULL || from_name[1] == 0 || to_name[1] == 0) { error = EINVAL; goto done; }
     *from_name++ = 0;
     *to_name++ = 0;
+    if (strcmp(from_name, ".") == 0 || strcmp(from_name, "..") == 0 ||
+        strcmp(to_name, ".") == 0 || strcmp(to_name, "..") == 0) { error = EINVAL; goto done; }
     from_fd = directory_fd(from[0] == 0 ? "/" : from);
     if (from_fd < 0) { error = errno; goto done; }
     to_fd = directory_fd(to[0] == 0 ? "/" : to);

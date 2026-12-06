@@ -52,7 +52,7 @@ fun ThumbnailStrip(
     val listState = rememberLazyListState()
     val colors = AppTheme.colors
 
-    LaunchedEffect(currentPage) {
+    LaunchedEffect(visible, currentPage) {
         if (visible && pageCount > 0) {
             listState.animateScrollToItem(currentPage.coerceIn(0, pageCount - 1))
         }
@@ -83,7 +83,7 @@ fun ThumbnailStrip(
                 items(count = pageCount, key = { it }) { pageIndex ->
                     val isSelected = pageIndex == currentPage
                     @Suppress("ProduceStateDoesNotAssignValue")
-                    val thumbnailBitmap by produceState<Bitmap?>(initialValue = null, pageIndex) {
+                    val thumbnailBitmap by produceState<Bitmap?>(initialValue = null, pageIndex, renderThumbnail) {
                         value = withContext(Dispatchers.Default) {
                             renderThumbnail(pageIndex, 0.2f)
                         }
@@ -111,7 +111,7 @@ fun ThumbnailStrip(
                             contentAlignment = Alignment.Center
                         ) {
                             val bmp = thumbnailBitmap
-                            if (bmp != null) {
+                            if (bmp != null && !bmp.isRecycled) {
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
                                     contentDescription = stringResource(R.string.cd_thumbnail_page, pageIndex + 1),

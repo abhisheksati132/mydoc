@@ -5,6 +5,17 @@ versions follow the `versionName` in `app/build.gradle.kts`.
 
 ## [Unreleased]
 
+## [2.2.1] — 2026-12-06
+
+### Added
+- Native HTML, HTM, and LOG viewing support via `HtmlTextParser`, including heading/list/code/link rendering, source toggle, and safe stripping of active `<script>`/`<style>` content.
+- Full schema v3→v8 and v4→v8 Room migration verification tests and parser fuzz/security tests.
+
+### Fixed
+- Hardened `MainActivity` intent handling, `ArchiveJobService` progress notifications, `StorageRepositoryImpl` atomic ZIP/copy/move rollback and duplicate entry disambiguation, and `DocumentStreamResolver` / `ExplorerZipExtraction` synchronization and symlink handling.
+- Improved PDF/Office viewers (`ViewerViewModel`, `RendererSlot`, `MuPdfRenderer`, `AndroidPdfRenderer`, `PdfToolsEngine`, `PdfSecurityEngine`, `PdfConversionEngine`, `PdfWatermarker`, `PdfPageNumberer`, `PptxParser`, `DocxParser`, `SpreadsheetParser`, `Biff8Reader`, `Word97Text`) with bounded recursion/allocation, XXE DOCDECL disabling, off-main-thread native teardown while immediately removing private session previews, and cooperative cancellation.
+- Fixed glass navigation bar optics across light/dark themes, API 27+ `windowLightNavigationBar` resource placement, `SpotlightSearchSheet` debounced empty-state actions, `StorageCleanerSheet` duplicate keeper prompts, `MediaPlayer`/`ExoPlayer` lifecycle guards, and offline crash log path redaction.
+
 ## [2.2.0] — 2026-11-27
 
 ### Added

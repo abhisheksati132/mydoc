@@ -212,17 +212,21 @@ fun DocumentTtsBar(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(AppRadius.cardShape)
-                            .clickable {
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                 val nextIdx = (speeds.indexOf(speed) + 1) % speeds.size
                                 ttsManager.setSpeed(speeds[nextIdx])
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text(
-                            text = "${speed}x",
-                            style = if (speed != 1.0f) typography.captionStrong else typography.caption,
-                            color = colors.accent
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "${speed}x",
+                                style = if (speed != 1.0f) typography.captionStrong else typography.caption,
+                                color = colors.accent
+                            )
+                        }
                     }
                 }
 

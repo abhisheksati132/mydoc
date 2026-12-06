@@ -57,7 +57,15 @@ fun ArchiveWorkspaceSheet(file: File, onDismiss: () -> Unit, onOpenMember: (File
     var picker by remember { mutableStateOf<String?>(null) }
     val center = remember { ArchiveJobs.get(context) }
     val jobs by center.state.collectAsState()
-    LaunchedEffect(jobs.count { it.status == ArchiveJobStatus.COMPLETED }) { onChanged() }
+    val completedJobIds = remember(jobs) { jobs.filter { it.status == ArchiveJobStatus.COMPLETED }.map { it.id }.toSet() }
+    var previousCompletedIds by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(completedJobIds) {
+        val prev = previousCompletedIds
+        previousCompletedIds = completedJobIds
+        if (prev != null && (completedJobIds - prev).isNotEmpty()) {
+            onChanged()
+        }
+    }
     LaunchedEffect(file, reload) {
         loading = true; problem = null; invalid = false
         val secret = password.takeIf { it.isNotEmpty() }?.toCharArray()

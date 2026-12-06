@@ -391,7 +391,9 @@ class StorageRepositoryImpl(
                 if (src.isDirectory) {
                     val srcCanon = src.canonicalPath
                     if (targetCanon == srcCanon || targetCanon.startsWith(srcCanon + File.separator)) {
-                        continue // Prevent cyclic copy into self/child
+                        failed++
+                        firstError = firstError ?: IllegalArgumentException("Cannot copy directory into itself: ${src.name}")
+                        continue
                     }
                 }
                 val dest = getNonConflictingFile(targetDir, src.name)
@@ -437,7 +439,9 @@ class StorageRepositoryImpl(
                 if (src.isDirectory) {
                     val srcCanon = src.canonicalPath
                     if (targetCanon == srcCanon || targetCanon.startsWith(srcCanon + File.separator)) {
-                        continue // Prevent cyclic move into self/child
+                        failed++
+                        firstError = firstError ?: IllegalArgumentException("Cannot move directory into itself: ${src.name}")
+                        continue
                     }
                 }
                 val dest = getNonConflictingFile(targetDir, src.name)
@@ -818,10 +822,27 @@ class StorageRepositoryImpl(
 
             data class ZipTaskEntry(val file: File, val entryName: String)
             val entriesToCompress = mutableListOf<ZipTaskEntry>()
+            val usedEntryNames = mutableSetOf<String>()
+
+            fun uniqueEntryName(desired: String): String {
+                val clean = desired.trimStart('/')
+                if (usedEntryNames.add(clean)) return clean
+                val isDir = clean.endsWith("/")
+                val trimmed = clean.removeSuffix("/")
+                val dot = if (isDir) -1 else trimmed.lastIndexOf('.')
+                val base = if (dot > 0) trimmed.substring(0, dot) else trimmed
+                val ext = if (dot > 0) trimmed.substring(dot) else ""
+                var suffix = 2
+                while (true) {
+                    val candidate = if (isDir) "${base}_$suffix/" else "${base}_$suffix$ext"
+                    if (usedEntryNames.add(candidate)) return candidate
+                    suffix++
+                }
+            }
 
             for (source in sources) {
                 if (source.isDirectory && !source.isSymbolicLinkEntry()) {
-                    val baseDirName = source.name
+                    val baseDirName = uniqueEntryName("${source.name}/").removeSuffix("/")
                     // Links are omitted from the archive: java.util.zip cannot store link entries,
                     // and following them would pull in content outside the selected tree.
                     val dirFiles = source.walkNoFollow().filter { !it.isSymbolicLinkEntry() }.toList()
@@ -834,10 +855,11 @@ class StorageRepositoryImpl(
                         } else {
                             "$baseDirName/$relativePath"
                         }
+                        usedEntryNames.add(entryName)
                         entriesToCompress.add(ZipTaskEntry(f, entryName))
                     }
                 } else {
-                    entriesToCompress.add(ZipTaskEntry(source, source.name))
+                    entriesToCompress.add(ZipTaskEntry(source, uniqueEntryName(source.name)))
                 }
             }
 
@@ -974,8 +996,18 @@ class StorageRepositoryImpl(
                             throw SecurityException("Zip entry parent is outside destination: ${entry.name}")
                         }
                         if (!parent.exists()) {
-                            parent.mkdirs()
-                            rollbackActions += { deleteTree(parent) }
+                            val missingAncestors = ArrayDeque<File>()
+                            var cursor: File? = parent
+                            while (cursor != null && !cursor.exists()) {
+                                missingAncestors.addFirst(cursor)
+                                if (cursor.canonicalFile == destinationDir.canonicalFile) break
+                                cursor = cursor.parentFile
+                            }
+                            for (dir in missingAncestors) {
+                                if (dir.mkdir()) {
+                                    rollbackActions += { deleteTree(dir) }
+                                }
+                            }
                         }
 
                         val targetFile = if (outFile.exists()) {

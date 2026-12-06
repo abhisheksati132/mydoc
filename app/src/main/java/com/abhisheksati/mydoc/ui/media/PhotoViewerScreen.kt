@@ -139,13 +139,6 @@ fun PhotoViewerScreen(
     var rotationAngle by remember { mutableFloatStateOf(0f) }
     var isMoreMenuOpen by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var ocrExtractedText by remember { mutableStateOf<String?>(null) }
-    val ocrEngine = remember { com.abhisheksati.mydoc.ocr.OcrEngine(context) }
-    DisposableEffect(ocrEngine) {
-        onDispose {
-            ocrEngine.close()
-        }
-    }
 
     // The viewer is an overlay, not a nav destination: back must close it, not pop the tab.
     BackHandler(enabled = true) { onBackClick() }
@@ -161,9 +154,7 @@ fun PhotoViewerScreen(
         value = mediaRepository.extractExif(currentItem.uri)
     }
 
-    val isDarkMode = LocalIsOled.current
     val viewerBackground = colors.background
-    val overlayBackground = if (isDarkMode) colors.surface.copy(alpha = 0.88f) else colors.surface.copy(alpha = 0.94f)
     val contentColor = colors.textPrimary
     val secondaryColor = colors.textSecondary
 
@@ -423,16 +414,6 @@ fun PhotoViewerScreen(
             onDismiss = { isInfoSheetOpen = false }
         )
 
-        // OCR Result Modal Bottom Sheet
-        if (ocrExtractedText != null) {
-            com.abhisheksati.mydoc.ocr.OcrResultSheet(
-                text = ocrExtractedText ?: "",
-                onDismiss = { ocrExtractedText = null }
-            )
-        }
-
-
-
         // Delete Confirmation Dialog
         if (showDeleteConfirmDialog) {
             AppDialog(
@@ -446,18 +427,20 @@ fun PhotoViewerScreen(
                     val itemToDelete = currentItem
                     coroutineScope.launch {
                         val app = context.applicationContext as? MyDocApp
-                        val resolvedPath = if (itemToDelete.uri.scheme == "content") {
-                            runCatching {
-                                context.contentResolver.query(
-                                    itemToDelete.uri,
-                                    arrayOf(android.provider.MediaStore.MediaColumns.DATA),
-                                    null, null, null
-                                )?.use { cursor ->
-                                    if (cursor.moveToFirst()) cursor.getString(0) else null
-                                }
-                            }.getOrNull()
-                        } else null
-                        val file = (itemToDelete.filePath ?: resolvedPath)?.let { File(it).takeIf { f -> f.exists() } }
+                        val file = withContext(Dispatchers.IO) {
+                            val resolvedPath = if (itemToDelete.uri.scheme == "content") {
+                                runCatching {
+                                    context.contentResolver.query(
+                                        itemToDelete.uri,
+                                        arrayOf(android.provider.MediaStore.MediaColumns.DATA),
+                                        null, null, null
+                                    )?.use { cursor ->
+                                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                                    }
+                                }.getOrNull()
+                            } else null
+                            (itemToDelete.filePath ?: resolvedPath)?.let { File(it).takeIf { f -> f.exists() } }
+                        }
                         val trashTarget = file?.let { f -> app?.let { a -> f to a } }
                         // The dialog promises the Recycle Bin, so a photo the app cannot move
                         // there is left alone: falling back to ContentResolver deletion destroyed

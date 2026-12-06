@@ -16,10 +16,12 @@ import com.abhisheksati.mydoc.ocr.OcrEngine
 import com.abhisheksati.mydoc.tools.tts.DocumentTtsManager
 import com.abhisheksati.mydoc.viewmodel.ViewerViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.abhisheksati.mydoc.designsystem.components.showMessage
+import com.abhisheksati.mydoc.util.UserMessages
 
 @Composable
 fun PdfContextualActionsHost(
@@ -145,36 +147,48 @@ fun PdfContextualActionsHost(
             onExtractOcr = {
                 onClose()
                 viewModel.viewModelScope.launch {
-                    val pageBmp = viewModel.renderPageBitmap(pageNum, 2.0f)
-                    if (pageBmp != null) {
-                        val ocr = ocrEngine.recognizeText(pageBmp)
-                        if (ocr.isNotBlank()) {
+                    try {
+                        val ocr = withContext(Dispatchers.Default) {
+                            val pageBmp = viewModel.renderPageBitmap(pageNum, 2.0f) ?: return@withContext null
+                            ocrEngine.recognizeText(pageBmp)
+                        }
+                        if (!ocr.isNullOrBlank()) {
                             onOcrResult(ocr)
                         } else {
                             context.showMessage(resources.getString(R.string.ctx_no_ocr_text))
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        context.showMessage(UserMessages.actionFailed(R.string.viewer_action_ocr, e, "PdfOcr").resolve(context))
                     }
                 }
             },
             onSavePageHighlight = {
                 onClose()
-                coroutineScope.launch {
-                    val digital = viewModel.getPageText(pageNum)
-                    val text = if (!digital.isNullOrBlank()) {
-                        digital
-                    } else {
-                        // Pages without a text layer (scans, fonts without ToUnicode) still get a
-                        // highlight from what the offline OCR engine can read.
-                        withContext(Dispatchers.Default) {
-                            viewModel.renderPageBitmap(pageNum, 1.5f)?.let { bitmap ->
-                                runCatching { ocrEngine.recognizeText(bitmap) }.getOrNull()
+                viewModel.viewModelScope.launch {
+                    try {
+                        val digital = viewModel.getPageText(pageNum)
+                        val text = if (!digital.isNullOrBlank()) {
+                            digital
+                        } else {
+                            // Pages without a text layer (scans, fonts without ToUnicode) still get a
+                            // highlight from what the offline OCR engine can read.
+                            withContext(Dispatchers.Default) {
+                                viewModel.renderPageBitmap(pageNum, 1.5f)?.let { bitmap ->
+                                    runCatching { ocrEngine.recognizeText(bitmap) }.getOrNull()
+                                }
                             }
                         }
-                    }
-                    if (!text.isNullOrBlank()) {
-                        onSaveHighlight(pageNum, text)
-                    } else {
-                        context.showMessage(resources.getString(R.string.ctx_no_digital_text))
+                        if (!text.isNullOrBlank()) {
+                            onSaveHighlight(pageNum, text)
+                        } else {
+                            context.showMessage(resources.getString(R.string.ctx_no_digital_text))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        context.showMessage(UserMessages.actionFailed(R.string.ctx_highlight, e, "PdfHighlight").resolve(context))
                     }
                 }
             }

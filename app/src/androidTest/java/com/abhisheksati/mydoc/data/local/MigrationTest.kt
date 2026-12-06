@@ -236,4 +236,55 @@ class MigrationTest {
             db.close()
         }
     }
+
+    @Test
+    fun migrate3to8FullChain() {
+        val name = "migrate-3-8"
+        helper.createDatabase(name, 3).close()
+        val migrated = helper.runMigrationsAndValidate(
+            name,
+            8,
+            true,
+            MIGRATION_3_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8
+        )
+        try {
+            migrated.execSQL(
+                "INSERT INTO highlights (documentUri, pageIndex, text, note, createdTimestamp) " +
+                    "VALUES ('content://chain3', 0, 'ok', NULL, 1000)"
+            )
+            migrated.query("SELECT text FROM highlights WHERE documentUri = 'content://chain3'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("ok", cursor.getString(0))
+            }
+        } finally {
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun migrate4to8FullChain() {
+        val name = "migrate-4-8"
+        helper.createDatabase(name, 4).close()
+        val migrated = helper.runMigrationsAndValidate(
+            name,
+            8,
+            true,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8
+        )
+        try {
+            migrated.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'highlights'"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+            }
+        } finally {
+            migrated.close()
+        }
+    }
 }

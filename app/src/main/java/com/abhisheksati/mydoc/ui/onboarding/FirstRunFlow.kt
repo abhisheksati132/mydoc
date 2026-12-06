@@ -84,7 +84,7 @@ fun FirstRunFlow(onFinish: () -> Unit) {
         // This window sits above the activity's, so it must claim the same edge-to-edge bars.
         val view = LocalView.current
         val dark = AppTheme.isDark
-        LaunchedEffect(Unit) {
+        LaunchedEffect(dark) {
             val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
             window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.navigationBarColor = android.graphics.Color.TRANSPARENT

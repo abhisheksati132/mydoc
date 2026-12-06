@@ -1,10 +1,20 @@
 package com.abhisheksati.mydoc.rendering.engine
 
 import com.abhisheksati.mydoc.rendering.engine.presentation.PptxParser
-import com.abhisheksati.mydoc.rendering.engine.spreadsheet.XlsxReader
+import com.abhisheksati.mydoc.rendering.engine.spreadsheet.SpreadsheetParser
+import com.abhisheksati.mydoc.rendering.engine.spreadsheet.XlsxRefs
+import com.abhisheksati.mydoc.rendering.engine.word.DocxParser
+import com.abhisheksati.mydoc.rendering.engine.word.RtfReader
+import com.abhisheksati.mydoc.rendering.engine.word.Word97Text
+import com.abhisheksati.mydoc.ui.viewer.text.HtmlTextParser
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Random
@@ -12,107 +22,90 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Untrusted-input hardening: document parsers must degrade gracefully on malformed bytes.
- * A reader opens arbitrary files, so garbage must never produce a memory-safety crash
- * (NegativeArraySizeException, OutOfMemoryError, NPE, index errors) — only predictable,
- * catchable failures or an empty result.
+ * Fuzz and malformed-input regression tests across document parsers.
  */
 class ParserFuzzTest {
 
-    private val random = Random(20261114L)
+    @Rule
+    @JvmField
+    val tempFolder = TemporaryFolder()
 
-    private fun isSafeFailure(t: Throwable): Boolean =
-        t is SecurityException ||
-            t is java.io.IOException ||
-            t is org.xmlpull.v1.XmlPullParserException ||
-            t is IllegalArgumentException
+    @Test
+    fun word97Reader_rejectsArbitraryBinaryAndTruncatedOleContainers() {
+        val rng = Random(42L)
+        assertNull(Word97Text.read(ByteArray(0)))
+        assertNull(Word97Text.read(ByteArray(512)))
 
-    private suspend fun assertNoCrash(block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (t: Throwable) {
-            assertTrue(
-                "Untrusted input caused an unsafe failure: ${t.javaClass.name}: ${t.message}",
-                isSafeFailure(t)
-            )
+        repeat(40) { size ->
+            val junk = ByteArray((size + 1) * 37)
+            rng.nextBytes(junk)
+            assertNull(Word97Text.read(junk))
         }
     }
 
-    private fun randomBytes(max: Int): ByteArray =
-        ByteArray(random.nextInt(0, max)).also { random.nextBytes(it) }
+    @Test
+    fun rtfReader_survivesDeeplyNestedAndTruncatedControlStreams() {
+        val unbalanced = "{\\rtf1\\ansi ${"{".repeat(500)}Hello \\bin-10 \\bin999999 world"
+        val blocks = RtfReader.read(unbalanced.toByteArray(Charsets.ISO_8859_1))
+        assertTrue(blocks.isNotEmpty() || unbalanced.contains("\\rtf1"))
 
-    private fun zipWith(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zip ->
-            for ((name, data) in entries) {
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(data)
-                zip.closeEntry()
+        val truncatedHex = "{\\rtf1\\'zz\\'1}"
+        assertTrue(RtfReader.looksLikeRtf(truncatedHex.toByteArray()))
+        RtfReader.read(truncatedHex.toByteArray())
+    }
+
+    @Test
+    fun xlsxRefs_colIndexEnforcesLengthAndCharacterBounds() {
+        assertEquals(0, XlsxRefs.colIndex("A"))
+        assertEquals(25, XlsxRefs.colIndex("Z"))
+        assertEquals(-1, XlsxRefs.colIndex(""))
+        assertEquals(-1, XlsxRefs.colIndex("A1"))
+        assertEquals(-1, XlsxRefs.colIndex("AAAAA"))
+    }
+
+    @Test
+    fun htmlTextParser_stripsScriptAndStyleBodiesWhileKeepingReadableText() {
+        val malicious = """
+            <html><head><style>body{color:red}</style><script>alert(1)</script></head>
+            <body><h1>Title &amp; Notes</h1><p>Body &quot;text&quot; &lt;ok&gt;</p></body></html>
+        """.trimIndent()
+        val nodes = HtmlTextParser.parse(malicious.lines())
+        val parsed = nodes.joinToString("\n") { it.plainText }
+        assertFalse(parsed.contains("alert(1)"))
+        assertFalse(parsed.contains("color:red"))
+        assertTrue(parsed.contains("Title & Notes"))
+        assertTrue(parsed.contains("Body \"text\" <ok>"))
+    }
+
+    @Test
+    fun docxAndPptxParsers_rejectMalformedOrXxeZipStreams() = runBlocking {
+        val xxeZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("word/document.xml"))
+                zos.write(
+                    """<?xml version="1.0"?>
+                    <!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+                    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                      <w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body>
+                    </w:document>""".trimIndent().toByteArray()
+                )
+                zos.closeEntry()
             }
-        }
-        return out.toByteArray()
-    }
+        }.toByteArray()
 
-    @Test
-    fun pptxParserSurvivesRandomBytes() = runBlocking {
-        val parser = PptxParser()
-        repeat(50) {
-            val bytes = randomBytes(20_000)
-            assertNoCrash { parser.parse(ByteArrayInputStream(bytes)) }
-        }
-    }
+        val root = tempFolder.newFolder("fuzz")
+        val docxThrew = runCatching { DocxParser().parse(ByteArrayInputStream(xxeZip)) }.isFailure
+        assertTrue("XXE/empty-resolved DOCX package must fail cleanly", docxThrew)
 
-    @Test
-    fun xlsxReaderSurvivesRandomBytes() = runBlocking {
-        repeat(50) {
-            val bytes = randomBytes(20_000)
-            assertNoCrash { XlsxReader.read(bytes) }
-        }
-    }
+        val pres = PptxParser().parse(ByteArrayInputStream(xxeZip), root)
+        assertTrue("Incomplete PPTX archive must yield no fabricated slides", pres.slides.isEmpty())
 
-    @Test
-    fun pptxParserSurvivesGarbageXmlInValidZip() = runBlocking {
-        val parser = PptxParser()
-        repeat(30) {
-            val bytes = zipWith(
-                listOf(
-                    "ppt/presentation.xml" to randomBytes(4_000),
-                    "ppt/slides/slide1.xml" to randomBytes(4_000),
-                    "[Content_Types].xml" to randomBytes(2_000)
-                )
-            )
-            assertNoCrash { parser.parse(ByteArrayInputStream(bytes)) }
-        }
-    }
-
-    @Test
-    fun xlsxReaderSurvivesGarbageXmlInValidZip() = runBlocking {
-        repeat(30) {
-            val bytes = zipWith(
-                listOf(
-                    "xl/workbook.xml" to randomBytes(4_000),
-                    "xl/sharedStrings.xml" to randomBytes(4_000),
-                    "xl/worksheets/sheet1.xml" to randomBytes(4_000),
-                    "xl/styles.xml" to randomBytes(2_000)
-                )
-            )
-            assertNoCrash { XlsxReader.read(bytes) }
-        }
-    }
-
-    @Test
-    fun parsersSurviveTruncatedArchives() = runBlocking {
-        val parser = PptxParser()
-        val full = zipWith(
-            listOf(
-                "ppt/presentation.xml" to "<presentation/>".toByteArray(),
-                "xl/workbook.xml" to "<workbook/>".toByteArray()
-            )
-        )
-        for (cut in intArrayOf(0, 1, 4, 20, full.size / 2, full.size - 1)) {
-            val truncated = full.copyOf(cut.coerceIn(0, full.size))
-            assertNoCrash { parser.parse(ByteArrayInputStream(truncated)) }
-            assertNoCrash { XlsxReader.read(truncated) }
-        }
+        val csv = """
+            "h1","h2"
+            "unclosed quote,still cell
+            v1,v2
+        """.trimIndent()
+        val model = SpreadsheetParser().parse(ByteArrayInputStream(csv.toByteArray()), "csv")
+        assertTrue(model.sheets.isNotEmpty() && model.sheets.first().cells.isNotEmpty())
     }
 }

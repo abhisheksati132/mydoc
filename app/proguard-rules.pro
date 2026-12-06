@@ -6,7 +6,6 @@
 -keep class * extends androidx.room.RoomDatabase
 
 # MuPDF Fitz JNI native bindings
--keep class org.libreoffice.kit.** { *; }
 -keep class com.artifex.mupdf.fitz.** { *; }
 -keepclassmembers class com.artifex.mupdf.fitz.** { *; }
 
@@ -24,9 +23,8 @@
 -keep class androidx.media3.ui.PlayerView { *; }
 -dontwarn androidx.media3.**
 
-# Print Framework programmatic adapter callbacks
--keep class android.print.OpenLayoutResultCallback { *; }
--keep class android.print.OpenWriteResultCallback { *; }
+# Domain models
+-keep class com.abhisheksati.mydoc.domain.model.** { *; }
 
 # PDFBox Android — keep entry points and classes loaded via reflection/ServiceLoader
 -keep class com.tom_roush.pdfbox.pdmodel.PDDocument { *; }

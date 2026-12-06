@@ -10,7 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -22,9 +22,15 @@ import com.abhisheksati.mydoc.designsystem.components.AppAlertDialog
 @Composable
 internal fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val archiveLicense = remember { listOf("LICENSE.txt", "COPYING.txt").joinToString("\n\n") { name ->
-        context.assets.open("licences/7zip/$name").bufferedReader().use { it.readText() }
-    } }
+    val archiveLicense by androidx.compose.runtime.produceState("", context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                listOf("LICENSE.txt", "COPYING.txt").joinToString("\n\n") { name ->
+                    context.assets.open("licences/7zip/$name").bufferedReader().use { it.readText() }
+                }
+            }.getOrDefault("")
+        }
+    }
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.open_source_licenses)) },
@@ -100,7 +106,9 @@ internal fun OpenSourceLicensesDialog(onDismiss: () -> Unit) {
                 Text("Source and Android build modifications: https://github.com/abhisheksati132/mydoc/tree/main/third_party/7zip\n\n" + archiveLicense,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 16.dp))
                 Text(
-                    text = "- AndroidX Jetpack, Compose, Material 3, CameraX, Media3 (Apache 2.0)\n" +
+                    text = "- AndroidX Jetpack, Compose, Material 3, Room, ProfileInstaller, CameraX, Media3 (Apache 2.0)\n" +
+                        "- Apache PDFBox-Android (Apache 2.0)\n" +
+                        "- Bouncy Castle Cryptography APIs (MIT)\n" +
                         "- Kotlin Coroutines, Serialization (Apache 2.0)\n" +
                         "- Haze 2.1.0 blur & glass optics by Chris Banes (Apache 2.0)\n" +
                         "- Coil image loading (Apache 2.0)\n" +

@@ -28,22 +28,22 @@ fun StaggeredReveal(
     content: @Composable BoxScope.() -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
-    var played by remember(reducedMotion) { mutableStateOf(reducedMotion) }
-    LaunchedEffect(reducedMotion) {
-        if (!reducedMotion) {
+    val progress = remember(reducedMotion, index, stepMillis) {
+        androidx.compose.animation.core.Animatable(if (reducedMotion) 1f else 0f)
+    }
+    LaunchedEffect(reducedMotion, index, stepMillis) {
+        if (reducedMotion) {
+            progress.snapTo(1f)
+        } else {
             delay(index.toLong().coerceAtLeast(0L) * stepMillis)
-            played = true
+            progress.animateTo(1f, animationSpec = AppMotion.snappy())
         }
     }
-    val progress by animateFloatAsState(
-        targetValue = if (played) 1f else 0f,
-        animationSpec = AppMotion.snappy(),
-        label = "staggeredReveal"
-    )
     Box(
         modifier = modifier.graphicsLayer {
-            alpha = progress
-            translationY = (1f - progress) * 12.dp.toPx()
+            val value = progress.value
+            alpha = value
+            translationY = (1f - value) * 12.dp.toPx()
         },
         content = content
     )

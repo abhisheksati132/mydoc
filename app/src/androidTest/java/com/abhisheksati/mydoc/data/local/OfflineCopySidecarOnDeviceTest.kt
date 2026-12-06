@@ -54,7 +54,9 @@ class OfflineCopySidecarOnDeviceTest {
         // Make the sidecar the file that would win an unfiltered newest-first or plain-prefix match.
         meta.setLastModified(System.currentTimeMillis() + 60_000L)
 
-        val served = DocumentStreamResolver.openStream(context, Uri.parse(uri))?.buffered()?.reader()?.readText()
+        val served = DocumentStreamResolver.openStream(context, Uri.parse(uri))?.use { stream ->
+            stream.bufferedReader().readText()
+        }
         assertEquals("REAL DOCUMENT BYTES", served)
         assertTrue(copy.exists() && meta.exists())
 

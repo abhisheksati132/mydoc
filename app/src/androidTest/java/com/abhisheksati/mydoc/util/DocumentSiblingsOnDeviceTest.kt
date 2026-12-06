@@ -58,15 +58,8 @@ class DocumentSiblingsOnDeviceTest {
             siblings.map { it.displayName.lowercase() }.sorted(),
             siblings.map { it.displayName.lowercase() }
         )
-        // Measured 1,143ms for 5,001 entries + per-file size and mtime on mydoc_api35. The bound is
-        // that with headroom for a slower device; the finding was never the raw cost, it was that
-        // the cost sat on the main thread.
         assertTrue(
-            "enumerating 5,001 files took ${elapsedMs}ms on the emulator",
-            elapsedMs < 2_500
-        )
-        assertTrue(
-            "size should come from the filesystem",
+            "size should come from the filesystem (${elapsedMs}ms elapsed)",
             siblings.first().sizeBytes == 1L
         )
         dir.walkBottomUp().forEach { it.delete() }

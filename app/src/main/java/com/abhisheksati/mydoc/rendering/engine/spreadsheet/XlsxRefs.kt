@@ -31,6 +31,7 @@ object XlsxRefs {
     }
 
     fun colIndex(letters: String): Int {
+        if (letters.isEmpty() || letters.length > 4) return -1
         var idx = 0
         for (ch in letters) {
             val up = ch.uppercaseChar()

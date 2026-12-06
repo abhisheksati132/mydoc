@@ -116,11 +116,21 @@ class OfficeDocumentParsingE2ETest {
             mapOf("word/document.xml" to evilXml.toByteArray(Charsets.UTF_8))
         )
 
-        try {
-            val doc = FileInputStream(docxFile).use { docxParser.parse(it) }
-            assertNotNull(doc)
-        } catch (_: Exception) {
-            // Rejection of DOCTYPE is also valid security behavior
+        val outcome = runCatching { FileInputStream(docxFile).use { docxParser.parse(it) } }
+        if (outcome.isSuccess) {
+            val blocks = outcome.getOrThrow().blocks
+            assertTrue(
+                "Entity expansion payload must not expand &lol2;",
+                blocks.none { block ->
+                    block is DocxBlock.Paragraph && block.fullText.contains("lol", ignoreCase = true)
+                }
+            )
+        } else {
+            val error = outcome.exceptionOrNull()
+            assertTrue(
+                "DOCTYPE rejection should surface DocumentLoadException, got $error",
+                error is com.abhisheksati.mydoc.domain.model.DocumentLoadException
+            )
         }
     }
 
@@ -178,8 +188,7 @@ class OfficeDocumentParsingE2ETest {
 
         assertEquals("Book", sheet.getCellValue(1, 0))
         val quoteCell = sheet.getCellValue(1, 1)
-        assertTrue("Escaped double quote must be parsed into quote character",
-            quoteCell.contains("\"") || quoteCell.contains("Hello world!"))
+        assertEquals("He said \"Hello world!\"", quoteCell)
     }
 
     @Test
@@ -317,5 +326,20 @@ class OfficeDocumentParsingE2ETest {
         }
         assertEquals(1, matchingSlides.size)
         assertTrue(matchingSlides[0].title.contains("Product Engineering Milestones") || matchingSlides[0].content.any { it.contains("Product Engineering Milestones") })
+    }
+
+    @Test
+    fun tier2_feature23_malformedOfficeStreamsHandledWithoutCrashing() = runBlocking {
+        val plainRecovery = ByteArrayInputStream("plain-doc-recovery".toByteArray())
+        val recoveredDoc = docxParser.parse(plainRecovery)
+        assertTrue("Plain text .doc recovery must be explicitly flagged", recoveredDoc.usedTextFallback)
+
+        val binaryJunk = ByteArrayInputStream(byteArrayOf(0x00, 0x01, 0x02, 0xFF.toByte(), 0x10))
+        val threwBinary = runCatching { docxParser.parse(binaryJunk) }.isFailure
+        assertTrue("Unreadable binary DOCX stream must throw controlled DocumentLoadException", threwBinary)
+
+        val corruptPptx = ByteArrayInputStream(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x01))
+        val pres = pptxParser.parse(corruptPptx, rootDir)
+        assertTrue("Truncated PPTX stream must return empty slides without fabricating content", pres.slides.isEmpty())
     }
 }

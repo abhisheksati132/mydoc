@@ -25,7 +25,7 @@ Android 8.0+ · 100% on-device · Free and open source · [Changelog](CHANGELOG.
 | --- | --- | --- |
 | Pinned folders, saved searches, document and media categories, date-grouped photos, previews, and browsing inside ZIP, 7z, RAR and TAR archives. | PDF, Word, Excel, PowerPoint, EPUB, and text — with recents, restored reading positions, bookmarks, outline, search, and format-aware controls. | Scan pages, merge and reorder, compress, sign, or pull text out of a scan with the bundled OCR. |
 
-Also inside: a local media player (tracks, external subtitles, speed, A–B loop, HTTPS playback) and a storage view that shows what fills your phone and moves files to the Recycle Bin instead of deleting them.
+Also inside: a local media player (video tracks, external subtitles, speed, A–B loop, HTTPS streaming; audio speed and loop) and a storage view that shows what fills your phone and moves files to the Recycle Bin instead of deleting them.
 
 <p align="center">
   <img src="assets/screenshots/home.png" width="260" alt="Home: continue reading card and recent files">
@@ -87,7 +87,7 @@ Requirements: JDK 21, Android SDK with platform 37, and Git.
 git clone https://github.com/abhisheksati132/mydoc.git
 cd mydoc
 ./gradlew :app:assembleDebug          # debug APK (ABI-split; pick app-x86_64-debug.apk for emulators)
-./gradlew :app:testDebugUnitTest      # ~600 unit tests
+./gradlew :app:testDebugUnitTest      # ~700 unit tests
 ./gradlew :app:lintDebug              # Android lint
 ./gradlew :macrobenchmark:connectedBenchmarkAndroidTest   # frame + startup benchmarks
 ```

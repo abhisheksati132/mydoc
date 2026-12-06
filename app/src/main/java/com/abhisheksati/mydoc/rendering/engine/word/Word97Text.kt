@@ -85,15 +85,17 @@ internal object Word97Text {
                     if (count <= 0 || count > 100_000) return null
                     val pieces = ArrayList<Piece>(count)
                     for (i in 0 until count) {
-                        val cpStart = u32(table, pcdt + 4 * i).toInt()
-                        val cpEnd = u32(table, pcdt + 4 * (i + 1)).toInt()
+                        val cpStart = u32(table, pcdt + 4 * i)
+                        val cpEnd = u32(table, pcdt + 4 * (i + 1))
+                        val chars = cpEnd - cpStart
+                        if (chars <= 0 || chars > MaxTextChars) return null
                         val pcd = pcdt + 4 * (count + 1) + 8 * i
                         if (pcd + 8 > table.size) return null
                         val fcField = u32(table, pcd + 2)
                         val compressed = (fcField and 0x4000_0000L) != 0L
                         var offset = (fcField and 0x3FFF_FFFFL)
                         if (compressed) offset /= 2
-                        pieces.add(Piece(cpStart, cpEnd - cpStart, offset.toInt(), compressed))
+                        pieces.add(Piece(cpStart.toInt(), chars.toInt(), offset.toInt(), compressed))
                     }
                     return pieces
                 }
@@ -105,11 +107,13 @@ internal object Word97Text {
     }
 
     private fun decode(fib: ByteArray, piece: Piece, chars: Int): String? {
+        if (chars <= 0) return ""
         return if (piece.compressed) {
             // A compressed piece is one byte per character in the Windows-1252 range; the high bits
             // are the ASCII half, so the bytes map straight onto the first 256 code points.
-            val end = piece.byteOffset + chars
-            if (piece.byteOffset < 0 || end > fib.size) return null
+            val endLong = piece.byteOffset.toLong() + chars
+            if (piece.byteOffset < 0 || endLong > fib.size) return null
+            val end = endLong.toInt()
             val sb = StringBuilder(chars)
             for (i in piece.byteOffset until end) {
                 val b = fib[i].toInt() and 0xFF
@@ -117,8 +121,8 @@ internal object Word97Text {
             }
             sb.toString()
         } else {
-            val end = piece.byteOffset + chars * 2
-            if (piece.byteOffset < 0 || end > fib.size) return null
+            val endLong = piece.byteOffset.toLong() + chars.toLong() * 2L
+            if (piece.byteOffset < 0 || endLong > fib.size) return null
             val sb = StringBuilder(chars)
             for (i in 0 until chars) sb.append(u16(fib, piece.byteOffset + i * 2).toChar())
             sb.toString()
