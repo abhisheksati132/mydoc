@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -100,11 +102,11 @@ fun SpreadsheetViewerScreen(
     val colors = LocalAppColors.current
 
     val state by viewModel.uiState.collectAsState()
-    var isSearchOpen by remember { mutableStateOf(false) }
+    var isSearchOpen by remember(document.uri) { mutableStateOf(false) }
 
-    val gridState = rememberLazyListState()
-    val horizontalScrollState = rememberScrollState()
-    val verticalScrollState = rememberScrollState()
+    val gridState = remember(document.uri) { androidx.compose.foundation.lazy.LazyListState() }
+    val horizontalScrollState = remember(document.uri) { androidx.compose.foundation.ScrollState(0) }
+    val verticalScrollState = remember(document.uri) { androidx.compose.foundation.ScrollState(0) }
 
     // Same rule as the other readers: once the sheet scrolls, the masthead folds into a pill.
     val isCondensed by remember(gridState) {
@@ -127,7 +129,7 @@ fun SpreadsheetViewerScreen(
         viewModel.onSearchQueryChanged("")
     }
 
-    var showSheets by remember { mutableStateOf(false) }
+    var showSheets by remember(document.uri) { mutableStateOf(false) }
     OutlineDrawer(
         outline = outlineItems,
         isOpen = showSheets,
@@ -176,7 +178,8 @@ fun SpreadsheetViewerScreen(
                             !gridState.canScrollForward
                     },
                     onPrevious = onSwipeToPreviousDocument,
-                    onNext = onSwipeToNextDocument
+                    onNext = onSwipeToNextDocument,
+                    isZoomed = { zoomState.scale > 1.05f }
                 )
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(top = ViewerChrome.topBarHeight, bottom = ViewerChrome.bottomBarHeight)
@@ -255,7 +258,41 @@ fun SpreadsheetViewerScreen(
                         onHorizontalScroll = { delta -> horizontalScrollState.dispatchRawDelta(delta) },
                         onToggleControls = {}, onPrevPage = {}, onNextPage = {}
                     ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val density = LocalDensity.current
+                        val colStartsDp = remember(maxCol, currentSheet) {
+                            FloatArray(maxCol + 2).also { offsets ->
+                                for (c in 0..maxCol) {
+                                    offsets[c + 1] = offsets[c] + (currentSheet.columnWidths[c]?.toFloat() ?: 110f)
+                                }
+                            }
+                        }
+                        val viewportWidthDp = (constraints.maxWidth / density.density - headerColWidth.value).coerceAtLeast(300f)
+                        val scrollDp = horizontalScrollState.value / density.density
+                        val firstVisibleCol = run {
+                            var lo = 0
+                            var hi = maxCol
+                            while (lo < hi) {
+                                val mid = (lo + hi) ushr 1
+                                if (colStartsDp[mid + 1] <= scrollDp) lo = mid + 1 else hi = mid
+                            }
+                            lo
+                        }
+                        val endThreshold = scrollDp + viewportWidthDp
+                        val lastVisibleCol = run {
+                            var lo = firstVisibleCol
+                            var hi = maxCol
+                            while (lo < hi) {
+                                val mid = (lo + hi + 1) ushr 1
+                                if (colStartsDp[mid] < endThreshold) lo = mid else hi = mid - 1
+                            }
+                            lo
+                        }
+                        val startCol = (firstVisibleCol - 2).coerceAtLeast(0)
+                        val endCol = (lastVisibleCol + 2).coerceAtMost(maxCol)
+                        val leadingSpacerDp = colStartsDp[startCol].dp
+                        val trailingSpacerDp = (colStartsDp[maxCol + 1] - colStartsDp[endCol + 1]).coerceAtLeast(0f).dp
+
                         Column(modifier = Modifier.fillMaxSize()) {
                             if (currentSheet.truncated) {
                                 Box(
@@ -285,9 +322,10 @@ fun SpreadsheetViewerScreen(
                                         .border(0.5.dp, MaterialTheme.colorScheme.outline)
                                 )
 
-                                // Column Headers
+                                // Column Headers (windowed to visible range + overscan)
                                 Row(modifier = Modifier.horizontalScroll(horizontalScrollState)) {
-                                    for (c in 0..maxCol) {
+                                    if (leadingSpacerDp > 0.dp) Spacer(modifier = Modifier.width(leadingSpacerDp))
+                                    for (c in startCol..endCol) {
                                         Box(
                                             modifier = Modifier
                                                 .width(widthFor(c))
@@ -303,6 +341,7 @@ fun SpreadsheetViewerScreen(
                                             )
                                         }
                                     }
+                                    if (trailingSpacerDp > 0.dp) Spacer(modifier = Modifier.width(trailingSpacerDp))
                                 }
                             }
 
@@ -327,9 +366,10 @@ fun SpreadsheetViewerScreen(
                                             )
                                         }
 
-                                        // Cells Row (horizontal scroll synchronized across all rows)
+                                        // Cells Row (horizontal scroll synchronized across all rows, windowed columns)
                                         Row(modifier = Modifier.horizontalScroll(horizontalScrollState)) {
-                                            for (c in 0..maxCol) {
+                                            if (leadingSpacerDp > 0.dp) Spacer(modifier = Modifier.width(leadingSpacerDp))
+                                            for (c in startCol..endCol) {
                                                 val cellText = currentSheet.getCellValue(r, c)
                                                 val cellStyle = currentSheet.cellStyles[r to c]
                                                 val isSelected = state.selectedCell == (r to c)
@@ -394,6 +434,7 @@ fun SpreadsheetViewerScreen(
                                                     )
                                                 }
                                             }
+                                            if (trailingSpacerDp > 0.dp) Spacer(modifier = Modifier.width(trailingSpacerDp))
                                         }
                                     }
                                 }

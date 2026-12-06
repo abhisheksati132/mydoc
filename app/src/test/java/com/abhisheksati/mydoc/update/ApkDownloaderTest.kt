@@ -125,4 +125,25 @@ class ApkDownloaderTest {
         assertTrue(267L * 1024 * 1024 < ApkDownloader.MAX_DOWNLOAD_SIZE_BYTES)
         assertEquals(384L * 1024 * 1024, ApkDownloader.MAX_DOWNLOAD_SIZE_BYTES)
     }
+
+    @Test
+    fun `downloadApk rejects empty checksum, disallowed cacheFolder, and path traversal targetFileName`() = kotlinx.coroutines.runBlocking {
+        val mockCtx = object : android.content.ContextWrapper(null) {
+            override fun getCacheDir(): File = tempFolder.root
+        }
+        val downloader = ApkDownloader(mockCtx)
+        val validUrl = "https://github.com/abhisheksati132/mydoc/releases/download/v1.0.0/app.apk"
+
+        val emptySha = downloader.downloadApk(validUrl, "app.apk", "   ", { _, _ -> })
+        assertTrue(emptySha.isFailure)
+        assertTrue(emptySha.exceptionOrNull() is IllegalArgumentException)
+
+        val badName = downloader.downloadApk(validUrl, "../escape.apk", "a".repeat(64), { _, _ -> })
+        assertTrue(badName.isFailure)
+        assertTrue(badName.exceptionOrNull() is IllegalArgumentException)
+
+        val badFolder = ApkDownloader(mockCtx, "arbitrary-dir").downloadApk(validUrl, "app.apk", "a".repeat(64), { _, _ -> })
+        assertTrue(badFolder.isFailure)
+        assertTrue(badFolder.exceptionOrNull() is IllegalArgumentException)
+    }
 }

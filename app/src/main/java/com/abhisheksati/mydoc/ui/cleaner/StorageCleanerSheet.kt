@@ -132,19 +132,29 @@ fun StorageCleanerScreen(
 
     val res = scanResult ?: StorageCleanScanResult()
     val categories = remember(res) { res.dedupedCategories() }
-    // Only the extra copies go; the kept original of every duplicate group stays.
-    val candidateFiles = buildList {
-        if (cleanTempFiles) addAll(res.tempFiles)
-        if (cleanApks) addAll(res.apkFiles)
-        if (cleanDuplicates) addAll(duplicateCopies(res.duplicateGroups, duplicateKeepers))
-    }.distinctBy { it.absolutePath }.filterNot { it.absolutePath in duplicateKeepers.values }
+    // Only the extra copies go; the kept original of every duplicate group stays,
+    // and queued category lists match the deduped category cards.
+    val candidateFiles = remember(categories, res.duplicateGroups, duplicateKeepers, cleanTempFiles, cleanApks, cleanDuplicates) {
+        buildList {
+            if (cleanTempFiles) addAll(categories.tempFiles)
+            if (cleanApks) addAll(categories.apkFiles)
+            if (cleanDuplicates) addAll(duplicateCopies(res.duplicateGroups, duplicateKeepers))
+        }.distinctBy { it.absolutePath }.filterNot { it.absolutePath in duplicateKeepers.values }
+    }
     val candidateEmptyDirs = if (cleanEmptyFolders) res.emptyFolders else emptyList()
     val selectedFiles = candidateFiles.filterNot { it.absolutePath in excludedPaths }
     val selectedEmptyDirs = candidateEmptyDirs.filterNot { it.absolutePath in excludedPaths }
-    // One stat per selected file: it used to run on every recomposition of the sheet, on the
-    // main thread, while the reader was watching the checkbox respond.
-    val selectedBytesToFree by produceState(0L, selectedFiles) {
-        value = withContext(Dispatchers.IO) { selectedFiles.sumOf { it.length() } }
+    val fileSizes by produceState(emptyMap<String, Long>(), res, categories) {
+        value = withContext(Dispatchers.IO) {
+            buildMap {
+                (categories.tempFiles + categories.apkFiles + categories.largeFiles + res.duplicateGroups.flatMap { it.duplicates })
+                    .forEach { putIfAbsent(it.absolutePath, it.length()) }
+            }
+        }
+    }
+    // Computed from pre-indexed sizes off the main thread.
+    val selectedBytesToFree = remember(selectedFiles, fileSizes) {
+        selectedFiles.sumOf { fileSizes[it.absolutePath] ?: 0L }
     }
     val hasSelection = selectedFiles.isNotEmpty() || selectedEmptyDirs.isNotEmpty()
 
@@ -422,11 +432,14 @@ fun StorageCleanerScreen(
                     }
 
                     // Junk / Temp files item
-                    if (res.tempFiles.isNotEmpty()) {
+                    if (categories.tempFiles.isNotEmpty()) {
                         item {
+                            val tempBytes = remember(categories.tempFiles, fileSizes) {
+                                categories.tempFiles.sumOf { fileSizes[it.absolutePath] ?: 0L }
+                            }
                             CleanerCategoryCard(
                                 title = stringResource(R.string.cleaner_cache_temp),
-                                subtitle = stringResource(R.string.cleaner_temp_subtitle, categories.tempFiles.size, StorageVolume.formatBytes(categories.tempFiles.sumOf { it.length() })),
+                                subtitle = stringResource(R.string.cleaner_temp_subtitle, categories.tempFiles.size, StorageVolume.formatBytes(tempBytes)),
                                 icon = Icons.Outlined.DeleteSweep,
                                 checked = cleanTempFiles,
                                 onCheckedChange = { cleanTempFiles = it },
@@ -436,11 +449,14 @@ fun StorageCleanerScreen(
                     }
 
                     // Obsolete APKs
-                    if (res.apkFiles.isNotEmpty()) {
+                    if (categories.apkFiles.isNotEmpty()) {
                         item {
+                            val apkBytes = remember(categories.apkFiles, fileSizes) {
+                                categories.apkFiles.sumOf { fileSizes[it.absolutePath] ?: 0L }
+                            }
                             CleanerCategoryCard(
                                 title = stringResource(R.string.cleaner_obsolete_apks),
-                                subtitle = stringResource(R.string.cleaner_apk_subtitle, categories.apkFiles.size, StorageVolume.formatBytes(categories.apkFiles.sumOf { it.length() })),
+                                subtitle = stringResource(R.string.cleaner_apk_subtitle, categories.apkFiles.size, StorageVolume.formatBytes(apkBytes)),
                                 icon = Icons.Outlined.Android,
                                 checked = cleanApks,
                                 onCheckedChange = { cleanApks = it },
@@ -526,8 +542,11 @@ fun StorageCleanerScreen(
                                             style = typography.bodyStrong,
                                             color = colors.textPrimary
                                         )
+                                        val largeBytes = remember(categories.largeFiles, fileSizes) {
+                                            categories.largeFiles.sumOf { fileSizes[it.absolutePath] ?: 0L }
+                                        }
                                         Text(
-                                            text = stringResource(R.string.cleaner_large_subtitle, categories.largeFiles.size, StorageVolume.formatBytes(categories.largeFiles.sumOf { it.length() })),
+                                            text = stringResource(R.string.cleaner_large_subtitle, categories.largeFiles.size, StorageVolume.formatBytes(largeBytes)),
                                             style = typography.caption,
                                             color = colors.textSecondary
                                         )
@@ -560,7 +579,7 @@ fun StorageCleanerScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
-                                                    text = StorageVolume.formatBytes(file.length()),
+                                                    text = StorageVolume.formatBytes(fileSizes[file.absolutePath] ?: 0L),
                                                     style = typography.metadataStrong,
                                                     color = colors.error
                                                 )
@@ -573,7 +592,7 @@ fun StorageCleanerScreen(
                     }
 
                     // Nothing to clean state
-                    if (res.tempFiles.isEmpty() && res.apkFiles.isEmpty() && res.duplicateGroups.isEmpty() && res.emptyFolders.isEmpty()) {
+                    if (categories.tempFiles.isEmpty() && categories.apkFiles.isEmpty() && res.duplicateGroups.isEmpty() && res.emptyFolders.isEmpty()) {
                         item {
                             AppEmptyState(
                                 title = stringResource(R.string.cleaner_clean_title),
@@ -703,7 +722,7 @@ fun StorageCleanerScreen(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = StorageVolume.formatBytes(file.length()),
+                                    text = StorageVolume.formatBytes(fileSizes[file.absolutePath] ?: 0L),
                                     style = typography.micro,
                                     color = colors.textSecondary
                                 )

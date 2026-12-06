@@ -1,6 +1,8 @@
 package com.abhisheksati.mydoc.ui.viewer.controls
 
 import com.abhisheksati.mydoc.designsystem.components.AppModalSheet
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.abhisheksati.mydoc.R
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -401,8 +403,14 @@ fun ReadingControlsBottomSheet(
                     onClick = {
                         onDismiss()
                         val mime = document.mimeType.ifEmpty { "application/pdf" }
-                        if (!openFile(context, Uri.parse(document.uri), mime)) {
-                            context.showMessage(resources.getString(R.string.appearance_no_app))
+                        val launchScope = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycleScope
+                            ?: kotlinx.coroutines.CoroutineScope(
+                                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+                            )
+                        launchScope.launch {
+                            if (!openFile(context, Uri.parse(document.uri), mime)) {
+                                context.showMessage(resources.getString(R.string.appearance_no_app))
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f)

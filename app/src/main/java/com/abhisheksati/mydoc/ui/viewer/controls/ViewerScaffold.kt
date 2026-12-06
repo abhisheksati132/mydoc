@@ -415,8 +415,10 @@ fun ViewerScaffold(
                 // dialog. They do the thing now, and say so when the thing was not possible.
                 onOpen = { doc ->
                     isDocumentDetailsOpen = false
-                    if (!openFile(context, doc.uri.toUri(), doc.mimeType)) {
-                        context.showMessage(resources.getString(R.string.error_no_app_can_open, doc.displayName))
+                    viewerScope.launch {
+                        if (!openFile(context, doc.uri.toUri(), doc.mimeType)) {
+                            context.showMessage(resources.getString(R.string.error_no_app_can_open, doc.displayName))
+                        }
                     }
                 },
                 onShare = { onShareClick() },

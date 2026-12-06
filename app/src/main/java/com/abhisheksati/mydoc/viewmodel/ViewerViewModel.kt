@@ -72,6 +72,8 @@ class ViewerViewModel(
 ) : ViewModel() {
     private val sessionTempFiles = java.util.concurrent.CopyOnWriteArrayList<java.io.File>()
 
+    private val cleanupScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + ioDispatcher)
+
     private val _uiState = MutableStateFlow(ViewerUiState())
     val uiState: StateFlow<ViewerUiState> = _uiState.asStateFlow()
 
@@ -79,9 +81,10 @@ class ViewerViewModel(
     private val renderer: DocumentRenderer?
         get() = rendererSlot.current
     private var searchJob: Job? = null
-    private var activeDocumentFile: DocumentFile = documentFile
-    private var officePassword: String? = null
-    private var waitingForOfficePassword = false
+    private var authJob: Job? = null
+    @Volatile private var activeDocumentFile: DocumentFile = documentFile
+    @Volatile private var officePassword: String? = null
+    @Volatile private var waitingForOfficePassword = false
 
     /** Bumped by every load; a result from an older generation is dropped, not published. */
     @Volatile private var loadGeneration = 0
@@ -423,12 +426,14 @@ class ViewerViewModel(
                     }
 
                     val chosen = activeRenderer ?: return@withContext
+                    var displaced: DocumentRenderer? = null
                     val published = withContext(Dispatchers.Main.immediate + kotlinx.coroutines.NonCancellable) {
                         if (generation != loadGeneration) false else {
-                            rendererSlot.replace(chosen)
+                            displaced = rendererSlot.swap(chosen)
                             true
                         }
                     }
+                    displaced?.let { runCatching { it.close() } }
                     if (!published) { chosen.close(); return@withContext }
 
                     if (chosen.isPasswordProtected) {
@@ -535,7 +540,8 @@ class ViewerViewModel(
             return
         }
         val rend = renderer ?: return
-        viewModelScope.launch(ioDispatcher) {
+        authJob?.cancel()
+        authJob = viewModelScope.launch(ioDispatcher) {
             val success = rend.authenticatePassword(password)
             if (generation != loadGeneration) return@launch
             if (!success) {
@@ -837,14 +843,22 @@ class ViewerViewModel(
         prefetchJob = null
         searchJob?.cancel()
         searchJob = null
-        rendererSlot.release()
+        authJob?.cancel()
+        authJob = null
+        val displacedRenderer = rendererSlot.take()
         // The zoom tile cache is a process-wide singleton keyed by document URI, so its
         // bitmaps would otherwise outlive the document they came from.
         com.abhisheksati.mydoc.ui.viewer.controls.ZoomTileCache.clear()
-        for (f in sessionTempFiles) {
-            try { if (f.exists()) f.delete() } catch (_: Throwable) {}
-        }
+        val tempFilesSnapshot = sessionTempFiles.toList()
         sessionTempFiles.clear()
+        if (displacedRenderer != null || tempFilesSnapshot.isNotEmpty()) {
+            cleanupScope.launch {
+                displacedRenderer?.let { runCatching { it.close() } }
+                for (f in tempFilesSnapshot) {
+                    runCatching { if (f.exists()) f.delete() }
+                }
+            }
+        }
     }
 
     override fun onCleared() {

@@ -3,6 +3,17 @@ package com.abhisheksati.mydoc.ui.viewer.pdf
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.core.net.toUri
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.abhisheksati.mydoc.R
+import com.abhisheksati.mydoc.designsystem.components.showMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.abhisheksati.mydoc.domain.model.DocumentFile
 import com.abhisheksati.mydoc.domain.model.ReadingMode
 import com.abhisheksati.mydoc.ocr.OcrResultSheet
@@ -85,10 +96,21 @@ fun PdfViewerDialogsAndSheets(
 
     // Document Details Dialog
     if (isDocumentDetailsOpen) {
+        val context = LocalContext.current
+        val resources = LocalResources.current
         DocumentDetailsDialog(
             document = document,
             onDismiss = onDismissDocumentDetails,
-            onOpen = { onDismissDocumentDetails() },
+            onOpen = { doc ->
+                onDismissDocumentDetails()
+                val launchScope = (context as? LifecycleOwner)?.lifecycleScope
+                    ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                launchScope.launch {
+                    if (!com.abhisheksati.mydoc.util.openFile(context, doc.uri.toUri(), doc.mimeType)) {
+                        context.showMessage(resources.getString(R.string.error_no_app_can_open, doc.displayName))
+                    }
+                }
+            },
             onShare = { onShareClick() },
             onRemove = {
                 onDismissDocumentDetails()

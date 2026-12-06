@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private fun authority(context: Context) = "${context.packageName}.fileprovider"
@@ -12,20 +14,20 @@ private fun authority(context: Context) = "${context.packageName}.fileprovider"
 /**
  * Returns a URI another app can read. Content URIs pass through; file URIs are exposed
  * through FileProvider, falling back to a copy in cache/shared when the file sits outside
- * the configured provider paths.
+ * the configured provider paths. Disk cleanup and copy run off the main thread.
  */
-fun Uri.toShareableUri(context: Context): Uri? {
-    if (scheme == "content") return this
-    if (scheme != null && scheme != "file") return null
-    val path = path ?: return null
+suspend fun Uri.toShareableUri(context: Context): Uri? = withContext(Dispatchers.IO) {
+    if (scheme == "content") return@withContext this@toShareableUri
+    if (scheme != null && scheme != "file") return@withContext null
+    val path = path ?: return@withContext null
     val file = File(path)
-    if (!file.isFile) return null
+    if (!file.isFile) return@withContext null
 
     runCatching { FileProvider.getUriForFile(context, authority(context), file) }
         .getOrNull()
-        ?.let { return it }
+        ?.let { return@withContext it }
 
-    return runCatching {
+    runCatching {
         // Opportunistic cleanup of stale shared directories. A recipient may open a handoff days
         // later, so keep staged copies for a week before reclaiming them; 24h deleted live shares.
         val rootShared = File(context.cacheDir, "shared")
@@ -48,7 +50,7 @@ fun Uri.toShareableUri(context: Context): Uri? {
     }.getOrNull()
 }
 
-fun shareFile(context: Context, uri: Uri, mimeType: String, title: String): Boolean {
+suspend fun shareFile(context: Context, uri: Uri, mimeType: String, title: String): Boolean {
     val safeUri = uri.toShareableUri(context) ?: return false
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = mimeType
@@ -56,14 +58,16 @@ fun shareFile(context: Context, uri: Uri, mimeType: String, title: String): Bool
         clipData = ClipData.newRawUri(null, safeUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return runCatching { context.startActivity(Intent.createChooser(intent, title)) }.isSuccess
+    return withContext(Dispatchers.Main.immediate) {
+        runCatching { context.startActivity(Intent.createChooser(intent, title)) }.isSuccess
+    }
 }
 
 /**
  * Multiple attachments need ACTION_SEND_MULTIPLE, but receivers only get read grants for the
  * URIs the chooser can see, so every URI goes into the clip data as well as the extra.
  */
-fun shareUris(context: Context, uris: List<Uri>, title: String): Boolean {
+suspend fun shareUris(context: Context, uris: List<Uri>, title: String): Boolean {
     val safeUris = uris.mapNotNull { it.toShareableUri(context) }
     if (safeUris.isEmpty()) return false
     val intent = if (safeUris.size == 1) {
@@ -82,14 +86,18 @@ fun shareUris(context: Context, uris: List<Uri>, title: String): Boolean {
         }
     }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return runCatching { context.startActivity(Intent.createChooser(intent, title)) }.isSuccess
+    return withContext(Dispatchers.Main.immediate) {
+        runCatching { context.startActivity(Intent.createChooser(intent, title)) }.isSuccess
+    }
 }
 
-fun openFile(context: Context, uri: Uri, mimeType: String, title: String = "Open with"): Boolean {
+suspend fun openFile(context: Context, uri: Uri, mimeType: String, title: String = "Open with"): Boolean {
     val safeUri = uri.toShareableUri(context) ?: return false
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(safeUri, mimeType)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return runCatching { context.startActivity(Intent.createChooser(intent, title)) }.isSuccess
+    return withContext(Dispatchers.Main.immediate) {
+        runCatching { context.startActivity(Intent.createChooser(intent, title)) }.isSuccess
+    }
 }

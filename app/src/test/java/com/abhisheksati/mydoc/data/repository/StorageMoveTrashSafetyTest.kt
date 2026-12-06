@@ -63,6 +63,7 @@ class StorageMoveTrashSafetyTest {
     private class InMemoryTrashDao : TrashDao {
         private val rows = MutableStateFlow<List<TrashEntity>>(emptyList())
         private var nextId = 1L
+        val deleteBatchSizes = mutableListOf<Int>()
 
         override fun getAllTrashItems(): Flow<List<TrashEntity>> = rows
         override suspend fun getAllTrashItemsSync(): List<TrashEntity> = rows.value
@@ -76,6 +77,7 @@ class StorageMoveTrashSafetyTest {
             rows.value.filter { it.deletedTimestamp < thresholdTimestamp }
 
         override suspend fun deleteByIds(ids: List<Long>) {
+            deleteBatchSizes.add(ids.size)
             rows.value = rows.value.filterNot { it.id in ids }
         }
 
@@ -597,6 +599,55 @@ class StorageMoveTrashSafetyTest {
         assertEquals(1, repository.deletePermanently(listOf(row.toDomain())).getOrThrow())
         assertEquals("keep", protectedFile.readText())
         assertTrue(dao.getAllTrashItemsSync().isEmpty())
+    }
+
+    @Test
+    fun `readChunkFully tolerates arbitrary short reads without truncation`() {
+        val payload = ByteArray(1000) { (it % 251).toByte() }
+        val shortReadStream = object : java.io.ByteArrayInputStream(payload) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                return super.read(b, off, minOf(len, 7))
+            }
+        }
+        val buf = ByteArray(1024)
+        val total = repo(FakeMutator()).readChunkFully(shortReadStream, buf)
+        assertEquals(payload.size, total)
+        assertTrue(payload.contentEquals(buf.copyOf(total)))
+    }
+
+    @Test
+    fun `unzip REPLACE preserves original user backup when archive has duplicate entry names and rolls back`() = runBlocking {
+        val destDir = tempFolder.newFolder("unzip-dup-dest")
+        val original = File(destDir, "note.txt").apply { writeText("ORIGINAL USER CONTENT") }
+        val zipFile = tempFolder.newFile("dup-and-slip.zip")
+        java.util.zip.ZipOutputStream(zipFile.outputStream()).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("note.txt"))
+            zos.write("FIRST ARCHIVE ENTRY".toByteArray())
+            zos.closeEntry()
+
+            zos.putNextEntry(java.util.zip.ZipEntry("./note.txt"))
+            zos.write("SECOND ARCHIVE ENTRY".toByteArray())
+            zos.closeEntry()
+
+            zos.putNextEntry(java.util.zip.ZipEntry("../escape.txt"))
+            zos.write("EVIL".toByteArray())
+            zos.closeEntry()
+        }
+
+        val result = repo(FakeMutator()).unzip(
+            zipFile,
+            destDir,
+            ZipCollisionStrategy.REPLACE
+        )
+        assertTrue(result.isFailure)
+        assertEquals("ORIGINAL USER CONTENT", original.readText())
+    }
+
+    @Test
+    fun `deleteByIdsChunked splits batches above SQLite parameter limit`() = runBlocking {
+        val dao = InMemoryTrashDao()
+        dao.deleteByIdsChunked((1L..1205L).toList())
+        assertEquals(listOf(500, 500, 205), dao.deleteBatchSizes)
     }
 
 }

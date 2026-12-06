@@ -1,6 +1,8 @@
 package com.abhisheksati.mydoc.ui.home
 
 import com.abhisheksati.mydoc.designsystem.components.AppAlertDialog
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.abhisheksati.mydoc.R
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -186,8 +188,14 @@ fun DocumentDetailsDialog(
                         onClick = {
                             onDismiss()
                             val mime = document.mimeType.ifEmpty { "application/pdf" }
-                            if (!openFile(context, Uri.parse(document.uri), mime)) {
-                                context.showMessage(resources.getString(R.string.details_no_app))
+                            val launchScope = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycleScope
+                                ?: kotlinx.coroutines.CoroutineScope(
+                                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+                                )
+                            launchScope.launch {
+                                if (!openFile(context, Uri.parse(document.uri), mime)) {
+                                    context.showMessage(resources.getString(R.string.details_no_app))
+                                }
                             }
                         },
                         modifier = Modifier.weight(1f)

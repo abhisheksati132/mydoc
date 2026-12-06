@@ -98,6 +98,8 @@ fun ZoomableViewport(
 
                     var isMultiTouch = false
                     var totalDragDistance = 0f
+                    var lastUpUptimeMs = down.uptimeMillis
+                    var childConsumed = false
                     val touchSlop = viewConfig.touchSlop
 
                     while (true) {
@@ -105,10 +107,16 @@ fun ZoomableViewport(
                         val pressedPointers = event.changes.filter { it.pressed }
 
                         if (pressedPointers.isEmpty()) {
+                            event.changes.maxOfOrNull { it.uptimeMillis }?.let { lastUpUptimeMs = it }
+                            val finalEvent = awaitPointerEvent(pass = PointerEventPass.Final)
+                            if (finalEvent.changes.any { it.isConsumed }) {
+                                childConsumed = true
+                            }
                             // All fingers lifted
                             break
                         }
 
+                        var selfConsumed = false
                         if (pressedPointers.size >= 2) {
                             // Two-finger pinch and pan
                             isMultiTouch = true
@@ -138,6 +146,7 @@ fun ZoomableViewport(
 
                                 // Consume all pinch changes so child pager/list does not scroll
                                 event.changes.forEach { it.consume() }
+                                selfConsumed = true
                             }
                         } else if (pressedPointers.size == 1 && !isMultiTouch) {
                             // One-finger interaction
@@ -163,7 +172,12 @@ fun ZoomableViewport(
                                 // Paged readers keep panning until zoom is reset, never turning a
                                 // page just because the finger reaches its edge.
                                 change.consume()
+                                selfConsumed = true
                             }
+                        }
+                        val finalEvent = awaitPointerEvent(pass = PointerEventPass.Final)
+                        if (!selfConsumed && finalEvent.changes.any { it.isConsumed }) {
+                            childConsumed = true
                         }
                     }
 
@@ -171,7 +185,11 @@ fun ZoomableViewport(
                     if (isMultiTouch) {
                         // Pinch ended: snap back from rubber-band
                         zoomState.updateScaleAndOffset(zoomState.scale, zoomState.offset)
-                    } else if (totalDragDistance < touchSlop) {
+                    } else if (
+                        !childConsumed &&
+                        totalDragDistance < touchSlop &&
+                        (lastUpUptimeMs - down.uptimeMillis) < viewConfig.longPressTimeoutMillis
+                    ) {
                         // Considered a TAP (not a drag)
                         val now = System.currentTimeMillis()
                         val isDoubleTap = isDoubleTapEnabled &&

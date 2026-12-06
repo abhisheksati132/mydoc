@@ -147,7 +147,7 @@ data class AppColors(
             accentCyan = if (isDark) Color(0xFF7C9CC0) else Color(0xFF33506E),
             accentAmber = if (isDark) Color(0xFFC79A55) else Color(0xFFA67C3D),
             accentGreen = if (isDark) Color(0xFF7FA98B) else Color(0xFF3A5A44),
-            documentKind = if (isDark) Color(0xFFC56A5E) else Color(0xFF8C3B34),
+            documentKind = if (isDark) Color(0xFFE08578) else Color(0xFF8C3B34),
             onDocumentKind = if (isDark) Color(0xFF2A0F0C) else Color(0xFFFFFFFF),
             documentContainer = if (isDark) Color(0xFF3A1D1B) else Color(0xFFF0E1DE),
             photoKind = if (isDark) Color(0xFF9C8CB0) else Color(0xFF5B4E6B),
@@ -204,6 +204,7 @@ val LightAppColors = AppColors(
     accentCyan = Color(0xFF33506E),        // ink blue (muted)
     accentAmber = Color(0xFFA67C3D),       // brass
     accentGreen = Color(0xFF3A5A44),       // forest (muted)
+    error = Color(0xFFB4231C),             // >= 4.5:1 on warm paper/surface
 
     documentKind = Color(0xFF8C3B34),      // PDF — brick
     onDocumentKind = Color(0xFFFFFFFF),
@@ -243,8 +244,9 @@ val DarkAppColors = AppColors(
     accentCyan = Color(0xFF7C9CC0),
     accentAmber = Color(0xFFC79A55),       // brass (dark)
     accentGreen = Color(0xFF7FA98B),
+    error = Color(0xFFF0685E),             // >= 4.5:1 on dark graphite
 
-    documentKind = Color(0xFFC56A5E),      // PDF
+    documentKind = Color(0xFFE08578),      // PDF (>= 4.5:1 on container/surface)
     onDocumentKind = Color(0xFF2A0F0C),
     documentContainer = Color(0xFF3A1D1B),
 
@@ -272,7 +274,7 @@ val LocalAppColors = staticCompositionLocalOf { LightAppColors }
 fun kindColor(kind: MediaKind, isDark: Boolean = false): Color {
     return if (isDark) {
         when (kind) {
-            MediaKind.DOCUMENT -> Color(0xFFC56A5E)
+            MediaKind.DOCUMENT -> Color(0xFFE08578)
             MediaKind.PHOTO -> Color(0xFF9C8CB0)
             MediaKind.VIDEO -> Color(0xFFC0905A)
             MediaKind.AUDIO -> Color(0xFF6FA6A6)

@@ -315,8 +315,10 @@ fun AudioPlayerScreen(
             IconButton(
                 onClick = {
                     haptics.tap()
-                    if (!shareFile(context, item.uri, item.mimeType.ifEmpty { resources.getString(R.string.audio_mime_fallback) }, resources.getString(R.string.audio_share_label))) {
-                        context.showMessage(resources.getString(R.string.audio_no_share_app))
+                    scope.launch {
+                        if (!shareFile(context, item.uri, item.mimeType.ifEmpty { resources.getString(R.string.audio_mime_fallback) }, resources.getString(R.string.audio_share_label))) {
+                            context.showMessage(resources.getString(R.string.audio_no_share_app))
+                        }
                     }
                 },
                 modifier = Modifier.size(48.dp)

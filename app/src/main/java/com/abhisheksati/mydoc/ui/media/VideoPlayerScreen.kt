@@ -724,8 +724,10 @@ fun VideoPlayerScreen(
                             }
                             if (activeUri.scheme != "https") VideoMenuAction(R.string.action_share) {
                                 playbackMenuOpen = false
-                                if (!shareFile(context, activeUri, if (activeUri == item.uri) item.mimeType else "video/*", resources.getString(R.string.video_share_label))) {
-                                    context.showMessage(resources.getString(R.string.video_no_share_app))
+                                scope.launch {
+                                    if (!shareFile(context, activeUri, if (activeUri == item.uri) item.mimeType else "video/*", resources.getString(R.string.video_share_label))) {
+                                        context.showMessage(resources.getString(R.string.video_no_share_app))
+                                    }
                                 }
                             }
                         }

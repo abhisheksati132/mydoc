@@ -218,24 +218,27 @@ fun TextViewerScreen(
     val app = context.applicationContext as? MyDocApp
     val colors = LocalAppColors.current
 
-    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
-    var isTruncated by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var loadFailure by remember { mutableStateOf<LoadFailure?>(null) }
+    var lines by remember(document.uri) { mutableStateOf<List<String>>(emptyList()) }
+    var isTruncated by remember(document.uri) { mutableStateOf(false) }
+    var isLoading by remember(document.uri) { mutableStateOf(true) }
+    var errorMessage by remember(document.uri) { mutableStateOf<String?>(null) }
+    var loadFailure by remember(document.uri) { mutableStateOf<LoadFailure?>(null) }
 
     val defaultPrefs = remember { ReadingPrefs() }
     val readingPrefs by (app?.settingsRepository?.readingPrefs ?: remember { kotlinx.coroutines.flow.MutableStateFlow(defaultPrefs) }).collectAsState()
 
-    var isSearchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var currentMatchIndex by remember { mutableIntStateOf(0) }
+    var isSearchOpen by remember(document.uri) { mutableStateOf(false) }
+    var searchQuery by remember(document.uri) { mutableStateOf("") }
+    var currentMatchIndex by remember(document.uri) { mutableIntStateOf(-1) }
 
     val showLineNumbers by remember { mutableStateOf(true) }
-    var isTtsVisible by remember { mutableStateOf(false) }
+    var isTtsVisible by remember(document.uri) { mutableStateOf(false) }
     val ttsManager = remember { DocumentTtsManager(context) }
     DisposableEffect(Unit) {
         onDispose { ttsManager.shutdown() }
+    }
+    LaunchedEffect(document.uri) {
+        ttsManager.stop()
     }
 
     LaunchedEffect(document.uri) {
@@ -268,7 +271,7 @@ fun TextViewerScreen(
     val textColor = ViewerThemeTokens.getTextColor(readingPrefs.readingMode, colors.textPrimary)
     val secondaryTextColor = ViewerThemeTokens.getSecondaryTextColor(readingPrefs.readingMode, colors.textSecondary)
 
-    val listState = rememberLazyListState()
+    val listState = remember(document.uri) { androidx.compose.foundation.lazy.LazyListState() }
 
     // Same rule as the PDF reader: past the first screen of text the masthead folds into a pill.
     val isCondensed by remember(listState) {
@@ -370,8 +373,8 @@ fun TextViewerScreen(
         }
     }
     // The match the overlay is on: its line is tinted so "3 of 7" has something next to it.
-    val activeMatchLine = if (searchQuery.isBlank()) null
-    else matchingLineIndices.getOrNull(currentMatchIndex.coerceIn(0, (matchingLineIndices.size - 1).coerceAtLeast(0)))
+    val activeMatchLine = if (searchQuery.isBlank() || currentMatchIndex < 0) null
+    else matchingLineIndices.getOrNull(currentMatchIndex.coerceAtMost((matchingLineIndices.size - 1).coerceAtLeast(0)))
 
     // Markdown drops blank lines, so a line number is not a list position. Search and the page
     // document selection works in line space; the LazyColumn works in node space.
@@ -409,7 +412,7 @@ fun TextViewerScreen(
         coroutineScope.launch { listState.scrollToItem(itemIndexFor(target)) }
     }
 
-    var showPageJump by remember { mutableStateOf(false) }
+    var showPageJump by remember(document.uri) { mutableStateOf(false) }
     com.abhisheksati.mydoc.ui.viewer.controls.PageJumpDialog(
         isOpen = showPageJump,
         currentPage = visibleLineIndex,
@@ -446,25 +449,29 @@ fun TextViewerScreen(
                 visible = isSearchOpen,
                 query = searchQuery,
                 matchCount = matchingLineIndices.size,
-                currentMatchIndex = if (matchingLineIndices.isEmpty()) 0
-                else currentMatchIndex.coerceIn(0, matchingLineIndices.size - 1),
+                currentMatchIndex = if (matchingLineIndices.isEmpty()) -1
+                else currentMatchIndex.coerceAtMost(matchingLineIndices.lastIndex),
                 onQueryChanged = {
                     searchQuery = it
-                    currentMatchIndex = 0
+                    currentMatchIndex = -1
                 },
                 onNextMatch = {
                     if (matchingLineIndices.isNotEmpty()) {
-                        moveToMatch((currentMatchIndex + 1) % matchingLineIndices.size)
+                        val next = if (currentMatchIndex < 0) 0 else (currentMatchIndex + 1) % matchingLineIndices.size
+                        moveToMatch(next)
                     }
                 },
                 onPreviousMatch = {
                     if (matchingLineIndices.isNotEmpty()) {
-                        moveToMatch((currentMatchIndex - 1 + matchingLineIndices.size) % matchingLineIndices.size)
+                        val prev = if (currentMatchIndex < 0) matchingLineIndices.lastIndex
+                        else (currentMatchIndex - 1 + matchingLineIndices.size) % matchingLineIndices.size
+                        moveToMatch(prev)
                     }
                 },
                 onCloseSearch = {
                     isSearchOpen = false
                     searchQuery = ""
+                    currentMatchIndex = -1
                 },
                 modifier = Modifier.align(Alignment.TopCenter)
             )

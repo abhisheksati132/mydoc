@@ -684,7 +684,7 @@ class StorageRepositoryImpl(
         }
     }
 
-    private fun readChunkFully(input: java.io.InputStream, buf: ByteArray): Int {
+    internal fun readChunkFully(input: java.io.InputStream, buf: ByteArray): Int {
         var total = 0
         while (total < buf.size) {
             val n = input.read(buf, total, buf.size - total)

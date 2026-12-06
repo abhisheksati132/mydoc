@@ -308,12 +308,15 @@ class DataIntegrityCleanerE2ETest {
         // The resolver no longer accepts a display name at all: a name cannot steer it anywhere.
         val stream = DocumentStreamResolver.openStream(mockContext, inaccessibleUri)
 
-        // Must NOT return the decoy file from Downloads
-        if (stream != null) {
-            val content = stream.bufferedReader().readText()
-            assertFalse("DocumentStreamResolver must never silently substitute a file with the same name from Downloads",
-                content.contains("Decoy in Downloads"))
+        // Must NOT return the decoy file from Downloads; for an inaccessible URI it must be null.
+        stream?.use { s ->
+            val content = s.bufferedReader().readText()
+            assertFalse(
+                "DocumentStreamResolver must never silently substitute a file with the same name from Downloads",
+                content.contains("Decoy in Downloads")
+            )
         }
+        org.junit.Assert.assertNull("Inaccessible URI must resolve to null stream", stream)
     }
 
     // =========================================================================
@@ -350,15 +353,11 @@ class DataIntegrityCleanerE2ETest {
 
         SyntheticDocumentFactory.createZipSlipArchive(evilZip, "../../escaped_secret.txt")
 
-        try {
-            val result = storageRepo.unzip(evilZip, extractDir)
-            if (result.isSuccess) {
-                fail("Unzip must reject directory traversal entry '../../escaped_secret.txt' with SecurityException")
-            }
-        } catch (e: SecurityException) {
-            // Expected security exception
-            assertTrue(e.message?.contains("outside", ignoreCase = true) == true)
-        }
+        val result = storageRepo.unzip(evilZip, extractDir)
+        assertTrue("Unzip must fail on directory traversal entry '../../escaped_secret.txt'", result.isFailure)
+        val error = result.exceptionOrNull()
+        assertTrue("Expected SecurityException, got $error", error is SecurityException)
+        assertTrue(error?.message?.contains("outside", ignoreCase = true) == true)
         assertFalse("Escaped file must NEVER be written outside destination directory", escapedTarget.exists())
     }
 

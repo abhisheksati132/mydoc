@@ -106,9 +106,36 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.abhisheksati.mydoc.designsystem.components.showMessage
 
-fun openPresentationInOfficeApp(context: Context, document: DocumentFile) {
+suspend fun openPresentationInOfficeApp(context: Context, document: DocumentFile) {
     try {
-        val uri = Uri.parse(document.uri)
+        val shareUri = withContext(Dispatchers.IO) {
+            val uri = Uri.parse(document.uri)
+            val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
+            // displayName comes from an external SEND/VIEW intent: keep only a leaf file name.
+            val leafName = File(document.displayName.filterNot { it.isISOControl() }.replace('\\', '/')).name
+            val safeName = if (leafName.isBlank() || leafName == "." || leafName == "..") {
+                "presentation_${System.currentTimeMillis()}.${document.extension.lowercase().ifBlank { "pptx" }}"
+            } else {
+                leafName
+            }
+            val handoffDir = File(sharedDir, "handoff-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+            val targetFile = File(handoffDir, safeName)
+
+            val stream = com.abhisheksati.mydoc.data.local.DocumentStreamResolver.openStream(context, uri)
+                ?: return@withContext null
+            stream.use { input ->
+                targetFile.outputStream().use { output ->
+                    input.copyBounded(output)
+                }
+            }
+
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                targetFile
+            )
+        } ?: return
+
         val ext = document.extension.lowercase()
         val mimeType = when (ext) {
             "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -116,52 +143,30 @@ fun openPresentationInOfficeApp(context: Context, document: DocumentFile) {
             else -> document.mimeType
         }
 
-        val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
-        // displayName comes from an external SEND/VIEW intent: keep only a leaf file name.
-        val leafName = File(document.displayName.filterNot { it.isISOControl() }.replace('\\', '/')).name
-        val safeName = if (leafName.isBlank() || leafName == "." || leafName == "..") {
-            "presentation_${System.currentTimeMillis()}.${document.extension.lowercase().ifBlank { "pptx" }}"
-        } else {
-            leafName
-        }
-        // A basename-only staging path was reused whenever a non-empty file already existed, so a
-        // second `report.pptx` - or an edited one - was handed over as the earlier copy. Each
-        // handoff gets its own directory and always writes the bytes the reader is looking at.
-        val handoffDir = File(sharedDir, "handoff-${java.util.UUID.randomUUID()}").apply { mkdirs() }
-        val targetFile = File(handoffDir, safeName)
-
-        val stream = com.abhisheksati.mydoc.data.local.DocumentStreamResolver.openStream(context, uri)
-            ?: return
-        stream.use { input ->
-            targetFile.outputStream().use { output ->
-                input.copyBounded(output)
-            }
-        }
-
-        val shareUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            targetFile
-        )
-
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(shareUri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-        context.startActivity(Intent.createChooser(intent, context.getString(R.string.pres_open_in)))
+        withContext(Dispatchers.Main.immediate) {
+            context.startActivity(Intent.createChooser(intent, context.getString(R.string.pres_open_in)))
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
-        try {
-            val playStoreIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.slides")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        withContext(Dispatchers.Main.immediate) {
+            try {
+                val playStoreIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.slides")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(playStoreIntent)
+            } catch (_: Exception) {
+                context.showMessage(context.getString(R.string.pres_need_office), long = true)
             }
-            context.startActivity(playStoreIntent)
-        } catch (_: Exception) {
-            context.showMessage(context.getString(R.string.pres_need_office), long = true)
         }
     }
 }
@@ -187,39 +192,23 @@ fun PresentationViewerScreen(
     var errorMessage by remember(document.uri) { mutableStateOf<String?>(null) }
 
     var isVisualMode by rememberSaveable { mutableStateOf(true) }
-    var isJumpDialogOpen by remember { mutableStateOf(false) }
+    var isJumpDialogOpen by remember(document.uri) { mutableStateOf(false) }
 
-    var isSearchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var isSearchOpen by remember(document.uri) { mutableStateOf(false) }
+    var searchQuery by remember(document.uri) { mutableStateOf("") }
     var currentMatchIndex by remember(document.uri) { mutableIntStateOf(-1) }
 
-    var isContentsOpen by remember { mutableStateOf(false) }
-    var isAppearanceOpen by remember { mutableStateOf(false) }
+    var isContentsOpen by remember(document.uri) { mutableStateOf(false) }
+    var isAppearanceOpen by remember(document.uri) { mutableStateOf(false) }
     var bookmarks by remember(document.uri) {
         mutableStateOf(app?.settingsRepository?.getBookmarks(document.uri).orEmpty())
     }
     val settings = app?.settingsRepository
     val readingPrefs = settings?.readingPrefs?.collectAsStateWithLifecycle()?.value ?: ReadingPrefs()
     var isSlideshowMode by rememberSaveable(document.uri) { mutableStateOf(startInSlideshow) }
-    var isNotesSheetOpen by remember { mutableStateOf(false) }
+    var isNotesSheetOpen by remember(document.uri) { mutableStateOf(false) }
 
     val readingMode = readingPrefs.readingMode
-    val view = LocalView.current
-    DisposableEffect(view, readingPrefs.keepScreenOn, readingPrefs.brightness) {
-        val window = (context as? android.app.Activity)?.window
-        val oldBrightness = window?.attributes?.screenBrightness
-        val oldKeepScreenOn = view.keepScreenOn
-        view.keepScreenOn = readingPrefs.keepScreenOn
-        if (window != null && readingPrefs.brightness >= 0f) {
-            window.attributes = window.attributes.apply { screenBrightness = readingPrefs.brightness }
-        }
-        onDispose {
-            view.keepScreenOn = oldKeepScreenOn
-            if (window != null && oldBrightness != null) {
-                window.attributes = window.attributes.apply { screenBrightness = oldBrightness }
-            }
-        }
-    }
     val zoomState = rememberZoomState(key = document.uri)
     var isControlsVisible by rememberSaveable { mutableStateOf(true) }
 
@@ -521,7 +510,8 @@ fun PresentationViewerScreen(
                 visible = isSearchOpen && showReaderControls,
                 query = searchQuery,
                 matchCount = searchMatches.size,
-                currentMatchIndex = currentMatchIndex.coerceIn(0, (searchMatches.size - 1).coerceAtLeast(0)),
+                currentMatchIndex = if (searchMatches.isEmpty() || currentMatchIndex < 0) -1
+                else currentMatchIndex.coerceAtMost(searchMatches.lastIndex),
                 onQueryChanged = {
                     searchQuery = it
                     currentMatchIndex = -1
@@ -597,7 +587,8 @@ fun PresentationViewerScreen(
                     atFirstPage = { currentSlideIndex == 0 },
                     atLastPage = { currentSlideIndex >= effectiveSlideCount - 1 },
                     onPrevious = if (isSlideshowMode) null else onSwipeToPreviousDocument,
-                    onNext = if (isSlideshowMode) null else onSwipeToNextDocument
+                    onNext = if (isSlideshowMode) null else onSwipeToNextDocument,
+                    isZoomed = { zoomState.scale > 1.05f }
                 )
                 .background(bgColor),
             contentAlignment = Alignment.Center
@@ -617,7 +608,7 @@ fun PresentationViewerScreen(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = { openPresentationInOfficeApp(context, document) }) {
+                    Button(onClick = { scope.launch { openPresentationInOfficeApp(context, document) } }) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.pres_open_with_office))
@@ -626,7 +617,7 @@ fun PresentationViewerScreen(
             } else if (effectiveSlideCount == 0) {
                 PresentationEmptyRecoveryCard(
                     onOpenExternal = {
-                        openPresentationInOfficeApp(context, document)
+                        scope.launch { openPresentationInOfficeApp(context, document) }
                     }
                 )
             } else {

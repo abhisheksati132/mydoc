@@ -266,24 +266,12 @@ class OfficeDocumentParsingE2ETest {
             DocxBlock.Paragraph(listOf(com.abhisheksati.mydoc.rendering.engine.word.DocxRun("They continued on their journey.")))
         )
 
-        val query = "times"
-        val matchingIndices = blocks.mapIndexedNotNull { index, block ->
-            val hasMatch = when (block) {
-                is DocxBlock.Image, DocxBlock.PageBreak -> false
-                is DocxBlock.Heading -> block.text.contains(query, ignoreCase = true)
-                is DocxBlock.Paragraph -> block.fullText.contains(query, ignoreCase = true)
-                is DocxBlock.ListItem -> block.runs.any { it.text.contains(query, ignoreCase = true) }
-                is DocxBlock.Table -> block.rows.any { row ->
-                    row.any { it.text.contains(query, ignoreCase = true) }
-                }
-            }
-            if (hasMatch) index else null
-        }
+        val matches = com.abhisheksati.mydoc.ui.viewer.word.WordViewerModel.matches(blocks, "times")
 
         // Must retain all 5 blocks in full document context
         assertEquals(5, blocks.size)
-        // Matches are at block index 1 and 2
-        assertEquals(listOf(1, 2), matchingIndices)
+        // Matches are at block index 1 and 2 via production WordViewerModel.matches
+        assertEquals(listOf(1, 2), matches.map { it.blockIndex })
     }
 
     @Test
@@ -293,10 +281,9 @@ class OfficeDocumentParsingE2ETest {
             DocxBlock.Paragraph(listOf(com.abhisheksati.mydoc.rendering.engine.word.DocxRun("General content.")))
         )
 
-        val emptyQuery = ""
-        val matchingIndices = if (emptyQuery.isBlank()) emptyList<Int>() else blocks.indices.toList()
+        val matches = com.abhisheksati.mydoc.ui.viewer.word.WordViewerModel.matches(blocks, "")
 
-        assertEquals(0, matchingIndices.size)
+        assertEquals(0, matches.size)
         assertEquals(2, blocks.size)
     }
 

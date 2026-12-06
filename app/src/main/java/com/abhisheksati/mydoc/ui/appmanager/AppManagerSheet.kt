@@ -73,13 +73,16 @@ fun AppManagerScreen(
         // Run in the effect's own scope so a toggle cancels the prior scan instead of launching an
         // unowned coroutine that races it (stale list / isLoading).
         isLoading = true
-        if (tab == 2) {
-            apkFiles = (context.applicationContext as com.abhisheksati.mydoc.MyDocApp)
-                .storageRepository.queryCategory(com.abhisheksati.mydoc.domain.model.FileCategory.APKS)
-        } else {
-            apps = appHelper.getInstalledApps(includeSystemApps = showSystemApps)
+        try {
+            if (tab == 2) {
+                apkFiles = (context.applicationContext as com.abhisheksati.mydoc.MyDocApp)
+                    .storageRepository.queryCategory(com.abhisheksati.mydoc.domain.model.FileCategory.APKS)
+            } else {
+                apps = appHelper.getInstalledApps(includeSystemApps = showSystemApps)
+            }
+        } finally {
+            isLoading = false
         }
-        isLoading = false
     }
 
     val filteredApps = remember(apps, searchQuery, showSystemApps, largeAppsOnly) {
@@ -237,7 +240,7 @@ fun AppManagerScreen(
                                     val result = appHelper.extractApk(app)
                                     extractingPackage = null
                                     result.onSuccess { file ->
-                                        shareApk(context, file)
+                                        coroutineScope.launch { shareApk(context, file) }
                                     }.onFailure { err ->
                                         context.showMessage(UserMessages.actionFailed(R.string.cd_extract_apk, err, "AppManager").resolve(context))
                                     }
@@ -377,18 +380,25 @@ private fun AppListItem(
     }
 }
 
-private fun shareApk(context: Context, apkFile: File) {
+private suspend fun shareApk(context: Context, apkFile: File) {
+    val mimeType = if (apkFile.extension.equals("apks", ignoreCase = true)) {
+        "application/zip"
+    } else {
+        "application/vnd.android.package-archive"
+    }
     try {
         val shared = com.abhisheksati.mydoc.util.shareFile(
             context,
             Uri.fromFile(apkFile),
-            "application/vnd.android.package-archive",
+            mimeType,
             context.getString(R.string.app_share_chooser)
         )
         if (!shared) {
             context.showMessage(context.getString(R.string.app_share_failed))
         }
-    } catch (e: Exception) {
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
         context.showMessage(context.getString(R.string.app_share_failed))
     }
 }

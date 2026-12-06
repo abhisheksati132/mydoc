@@ -1056,9 +1056,7 @@ class MainActivity : ComponentActivity() {
                             currentDocument = if (initialPage != null) doc.copy(lastPage = initialPage.coerceAtLeast(0)) else doc
                         }.onFailure { e ->
                             if (file != null) {
-                                val opened = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    com.abhisheksati.mydoc.util.openFile(this@MainActivity, Uri.fromFile(file), "*/*")
-                                }
+                                val opened = com.abhisheksati.mydoc.util.openFile(this@MainActivity, Uri.fromFile(file), "*/*")
                                 if (!opened) {
                                     this@MainActivity.showMessage(UserMessages.readFailure("MainActivity", e).resolve(this@MainActivity))
                                 }
@@ -1075,8 +1073,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shareDocument(document: DocumentFile) {
-        if (!shareFile(this, Uri.parse(document.uri), document.mimeType, "Share ${document.displayName}")) {
-            showMessage(getString(R.string.error_no_share_app))
+        lifecycleScope.launch {
+            if (!shareFile(this@MainActivity, Uri.parse(document.uri), document.mimeType, "Share ${document.displayName}")) {
+                showMessage(getString(R.string.error_no_share_app))
+            }
         }
     }
 

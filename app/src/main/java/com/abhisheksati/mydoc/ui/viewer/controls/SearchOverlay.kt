@@ -120,7 +120,11 @@ fun SearchOverlay(
 
                     if (matchCount > 0) {
                         Text(
-                            text = stringResource(R.string.search_match_position, currentMatchIndex + 1, matchCount),
+                            text = if (currentMatchIndex < 0) {
+                                matchCount.toString()
+                            } else {
+                                stringResource(R.string.search_match_position, currentMatchIndex + 1, matchCount)
+                            },
                             style = AppTheme.typography.metadataStrong,
                             color = colors.accent
                         )

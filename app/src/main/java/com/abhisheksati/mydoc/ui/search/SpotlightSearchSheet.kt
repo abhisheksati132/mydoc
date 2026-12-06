@@ -99,27 +99,34 @@ fun SpotlightSearchSheet(
     }
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     var contentHits by remember { mutableStateOf(emptyList<com.abhisheksati.mydoc.discovery.DiscoveredFile>()) }
+    var isSearchingContent by remember { mutableStateOf(false) }
     val normalizedQuery = query.trim()
     LaunchedEffect(normalizedQuery, selectedFilter, discoveryStore) {
         // Hits from the previous query must not stand in for the new one while the debounce
         // runs; the list showed the old query's content hits for those 350 ms.
         contentHits = emptyList()
         if (discoveryStore == null || normalizedQuery.length < 2 || selectedFilter == "Media") {
+            isSearchingContent = false
             return@LaunchedEffect
         }
-        kotlinx.coroutines.delay(350)
-        val hits = runCatching { discoveryStore.search(normalizedQuery, "", "") }
-            .getOrDefault(emptyList())
-            .filter { it.snippet.isNotBlank() }
-            .filter { hit ->
-                selectedFilter == "All" ||
-                    DocumentFilter.fromLabel(selectedFilter)?.matches(hit.name.substringAfterLast('.', "")) == true
-            }
-            .take(40)
-        // A slower search that finishes after the query changed must not overwrite the newer
-        // results; the effect is cancelled, but assignment below is not a suspension point.
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()  // imported extension
-        contentHits = hits
+        isSearchingContent = true
+        try {
+            kotlinx.coroutines.delay(350)
+            val hits = runCatching { discoveryStore.search(normalizedQuery, "", "") }
+                .getOrDefault(emptyList())
+                .filter { it.snippet.isNotBlank() }
+                .filter { hit ->
+                    selectedFilter == "All" ||
+                        DocumentFilter.fromLabel(selectedFilter)?.matches(hit.name.substringAfterLast('.', "")) == true
+                }
+                .take(40)
+            // A slower search that finishes after the query changed must not overwrite the newer
+            // results; the effect is cancelled, but assignment below is not a suspension point.
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            contentHits = hits
+        } finally {
+            isSearchingContent = false
+        }
     }
 
     val filteredItems = remember(items, query, selectedFilter) {
@@ -184,6 +191,7 @@ fun SpotlightSearchSheet(
             }
         }
 
+        val totalResultCount = filteredItems.size + contentHits.size
         androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -194,13 +202,20 @@ fun SpotlightSearchSheet(
                 color = scheme.onSurface
             )
             Text(
-                text = pluralStringResource(R.plurals.search_result_count, filteredItems.size, filteredItems.size),
+                text = pluralStringResource(R.plurals.search_result_count, totalResultCount, totalResultCount),
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant
             )
         }
 
-        if (filteredItems.isEmpty() && contentHits.isEmpty()) {
+        if (filteredItems.isEmpty() && contentHits.isEmpty() && isSearchingContent) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                com.abhisheksati.mydoc.designsystem.components.AppProgressIndicator()
+            }
+        } else if (filteredItems.isEmpty() && contentHits.isEmpty()) {
             AppEmptyState(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 title = stringResource(

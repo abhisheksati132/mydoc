@@ -22,24 +22,30 @@ fun Modifier.edgeFlingToDocument(
     atFirstPage: () -> Boolean,
     atLastPage: () -> Boolean,
     onPrevious: (() -> Unit)?,
-    onNext: (() -> Unit)?
+    onNext: (() -> Unit)?,
+    isZoomed: () -> Boolean = { false }
 ): Modifier {
     val currentAtFirst = rememberUpdatedState(atFirstPage)
     val currentAtLast = rememberUpdatedState(atLastPage)
     val currentPrevious = rememberUpdatedState(onPrevious)
     val currentNext = rememberUpdatedState(onNext)
+    val currentIsZoomed = rememberUpdatedState(isZoomed)
 
     return pointerInput(Unit) {
         awaitEachGesture {
             var dx = 0f
             var dy = 0f
             var sawDown = false
+            var isMultiTouch = false
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val pressed = event.changes.filter { it.pressed }
                 if (pressed.isEmpty()) {
                     if (sawDown) break
                     continue
+                }
+                if (pressed.size > 1) {
+                    isMultiTouch = true
                 }
                 sawDown = true
                 pressed.forEach { change ->
@@ -50,7 +56,11 @@ fun Modifier.edgeFlingToDocument(
                     dy += delta.y
                 }
             }
-            if (kotlin.math.abs(dx) > 220f && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
+            if (!isMultiTouch &&
+                !currentIsZoomed.value() &&
+                kotlin.math.abs(dx) > 220f &&
+                kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f
+            ) {
                 if (dx < 0f && currentAtLast.value()) currentNext.value?.invoke()
                 else if (dx > 0f && currentAtFirst.value()) currentPrevious.value?.invoke()
             }

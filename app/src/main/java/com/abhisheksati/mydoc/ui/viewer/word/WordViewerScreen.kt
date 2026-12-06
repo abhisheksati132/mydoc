@@ -109,22 +109,25 @@ fun WordViewerScreen(
     val app = context.applicationContext as? MyDocApp
     val colors = LocalAppColors.current
 
-    var docxData by remember { mutableStateOf<DocxDocument?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var loadFailure by remember { mutableStateOf<com.abhisheksati.mydoc.domain.model.LoadFailure?>(null) }
+    var docxData by remember(document.uri) { mutableStateOf<DocxDocument?>(null) }
+    var isLoading by remember(document.uri) { mutableStateOf(true) }
+    var errorMessage by remember(document.uri) { mutableStateOf<String?>(null) }
+    var loadFailure by remember(document.uri) { mutableStateOf<com.abhisheksati.mydoc.domain.model.LoadFailure?>(null) }
 
     val defaultPrefs = remember { ReadingPrefs() }
     val readingPrefs by (app?.settingsRepository?.readingPrefs ?: remember { kotlinx.coroutines.flow.MutableStateFlow(defaultPrefs) }).collectAsState()
 
-    var isSearchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var currentMatchIndex by remember { mutableIntStateOf(0) }
+    var isSearchOpen by remember(document.uri) { mutableStateOf(false) }
+    var searchQuery by remember(document.uri) { mutableStateOf("") }
+    var currentMatchIndex by remember(document.uri) { mutableIntStateOf(-1) }
 
-    var isTtsVisible by remember { mutableStateOf(false) }
+    var isTtsVisible by remember(document.uri) { mutableStateOf(false) }
     val ttsManager = remember { DocumentTtsManager(context) }
     DisposableEffect(Unit) {
         onDispose { ttsManager.shutdown() }
+    }
+    LaunchedEffect(document.uri) {
+        ttsManager.stop()
     }
 
     LaunchedEffect(document.uri) {
@@ -160,10 +163,23 @@ fun WordViewerScreen(
     // Search navigates the document; it does not replace it. Filtering the block list used to
     // renumber every block, so the reading position saved while searching pointed at a different
     // paragraph once the search was closed.
-    val matches = remember(blocks, searchQuery) { WordViewerModel.matches(blocks, searchQuery) }
-    val activeMatchBlock = if (searchQuery.isBlank()) null else matches.getOrNull(currentMatchIndex)?.blockIndex
+    val matches by androidx.compose.runtime.produceState(
+        initialValue = emptyList<WordViewerModel.Match>(),
+        blocks,
+        searchQuery
+    ) {
+        value = if (searchQuery.isBlank() || blocks.isEmpty()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                WordViewerModel.matches(blocks, searchQuery)
+            }
+        }
+    }
+    val activeMatchBlock = if (searchQuery.isBlank() || currentMatchIndex < 0) null
+    else matches.getOrNull(currentMatchIndex)?.blockIndex
 
-    val lazyListState = rememberLazyListState()
+    val lazyListState = remember(document.uri) { androidx.compose.foundation.lazy.LazyListState() }
 
     // Same rule as the PDF reader: past the first screen of text the masthead folds into a pill.
     val isCondensed by remember(lazyListState) {
@@ -188,8 +204,11 @@ fun WordViewerScreen(
         context.getSharedPreferences(WordReflowProgress.PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    // Smart Resume: Restore position
+    var resumeReady by remember(document.uri) { mutableStateOf(false) }
+
+    // Smart Resume: Restore position before persisting scroll changes
     LaunchedEffect(document.uri, blocks.isNotEmpty()) {
+        resumeReady = false
         if (blocks.isNotEmpty()) {
             val targetIndex = withContext(Dispatchers.IO) {
                 val saved = app?.documentRepository?.getViewState(document.uri)
@@ -204,12 +223,13 @@ fun WordViewerScreen(
             if (targetIndex > 0) {
                 lazyListState.scrollToItem(targetIndex)
             }
+            resumeReady = true
         }
     }
 
     // Smart Resume: Persist progress
-    LaunchedEffect(document.uri, blocks.isNotEmpty()) {
-        if (blocks.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(document.uri, blocks.isNotEmpty(), resumeReady) {
+        if (blocks.isEmpty() || !resumeReady) return@LaunchedEffect
         snapshotFlow { lazyListState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect { index ->
@@ -243,8 +263,18 @@ fun WordViewerScreen(
         }
     }
 
-    val fullDocumentText = remember(blocks) {
-        blocks.joinToString("\n\n") { WordViewerModel.plainText(it) }
+    val fullDocumentText by androidx.compose.runtime.produceState(
+        initialValue = "",
+        blocks,
+        isTtsVisible
+    ) {
+        value = if (!isTtsVisible || blocks.isEmpty()) {
+            ""
+        } else {
+            withContext(Dispatchers.Default) {
+                blocks.joinToString("\n\n") { WordViewerModel.plainText(it) }
+            }
+        }
     }
 
     val contents = remember(blocks) {
@@ -262,7 +292,7 @@ fun WordViewerScreen(
         onItemSelected = { index -> coroutineScope.launch { lazyListState.scrollToItem(index) } }
     )
 
-    var showPageJump by remember { mutableStateOf(false) }
+    var showPageJump by remember(document.uri) { mutableStateOf(false) }
     PageJumpDialog(
         isOpen = showPageJump,
         currentPage = pagination.pageForBlockIndex(visibleBlockIndex),
@@ -298,24 +328,28 @@ fun WordViewerScreen(
                 visible = isSearchOpen,
                 query = searchQuery,
                 matchCount = matches.size,
-                currentMatchIndex = if (matches.isEmpty()) 0 else currentMatchIndex.coerceIn(0, matches.size - 1),
+                currentMatchIndex = if (matches.isEmpty()) -1 else currentMatchIndex.coerceAtMost(matches.lastIndex),
                 onQueryChanged = {
                     searchQuery = it
-                    currentMatchIndex = 0
+                    currentMatchIndex = -1
                 },
                 onNextMatch = {
                     if (matches.isNotEmpty()) {
-                        moveToMatch((currentMatchIndex + 1) % matches.size)
+                        val next = if (currentMatchIndex < 0) 0 else (currentMatchIndex + 1) % matches.size
+                        moveToMatch(next)
                     }
                 },
                 onPreviousMatch = {
                     if (matches.isNotEmpty()) {
-                        moveToMatch((currentMatchIndex - 1 + matches.size) % matches.size)
+                        val prev = if (currentMatchIndex < 0) matches.lastIndex
+                        else (currentMatchIndex - 1 + matches.size) % matches.size
+                        moveToMatch(prev)
                     }
                 },
                 onCloseSearch = {
                     isSearchOpen = false
                     searchQuery = ""
+                    currentMatchIndex = -1
                 },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
@@ -361,7 +395,8 @@ fun WordViewerScreen(
                             lazyListState.firstVisibleItemScrollOffset == 0 },
                         atLastPage = { !lazyListState.canScrollForward },
                         onPrevious = onSwipeToPreviousDocument,
-                        onNext = onSwipeToNextDocument
+                        onNext = onSwipeToNextDocument,
+                        isZoomed = { zoomState.scale > 1.05f }
                     )
                     .padding(horizontal = AppSpacing.paddingMedium)
                     .windowInsetsPadding(WindowInsets.statusBars)

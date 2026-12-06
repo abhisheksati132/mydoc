@@ -370,34 +370,24 @@ fun PdfViewerScreen(
 
     // Restore saved reading progress when document loading completes
     var hasRestoredSavedPosition by remember(document.uri) { mutableStateOf(false) }
-    LaunchedEffect(state.isLoading, state.pageCount) {
+    LaunchedEffect(document.uri, state.isLoading, state.pageCount) {
         if (!state.isLoading && state.pageCount > 0 && !hasRestoredSavedPosition) {
             val target = state.currentPage.coerceIn(0, state.pageCount - 1)
-            if (target > 0) {
-                scrollViewerTo(target, animate = false)
-            }
+            scrollViewerTo(target, animate = false)
             hasRestoredSavedPosition = true
         }
     }
 
-    // Synchronize scroll position when switching between continuous scroll and page-by-page pager
-    LaunchedEffect(state.isContinuousScroll) {
+    // Synchronize scroll position when switching between continuous, dual-page, and paged modes
+    LaunchedEffect(state.isContinuousScroll, state.isDualPageView) {
         if (state.pageCount > 0 && hasRestoredSavedPosition) {
             val target = state.currentPage.coerceIn(0, state.pageCount - 1)
-            if (state.isContinuousScroll) {
-                if (lazyListState.firstVisibleItemIndex != target) {
-                    lazyListState.scrollToItem(target)
-                }
-            } else {
-                if (pagerState.currentPage != target) {
-                    pagerState.scrollToPage(target)
-                }
-            }
+            scrollViewerTo(target, animate = false)
         }
     }
 
     // Condensing top bar calculation: collapses into floating glass pill on vertical scroll
-    val isCondensed by remember {
+    val isCondensed by remember(state.isContinuousScroll, state.isDualPageView) {
         androidx.compose.runtime.derivedStateOf {
             if (state.isContinuousScroll || state.isDualPageView) {
                 lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 80
@@ -546,7 +536,8 @@ fun PdfViewerScreen(
                                 atFirstPage = { lazyListState.firstVisibleItemIndex == 0 },
                                 atLastPage = { !lazyListState.canScrollForward },
                                 onPrevious = onSwipeToPreviousDocument,
-                                onNext = onSwipeToNextDocument
+                                onNext = onSwipeToNextDocument,
+                                isZoomed = { zoomScale > 1.05f }
                             )
                             .hazeSource(viewerHazeState)
                     ) {
@@ -577,7 +568,8 @@ fun PdfViewerScreen(
                                 atFirstPage = { pagerState.currentPage == 0 },
                                 atLastPage = { pagerState.currentPage == state.pageCount - 1 },
                                 onPrevious = onSwipeToPreviousDocument,
-                                onNext = onSwipeToNextDocument
+                                onNext = onSwipeToNextDocument,
+                                isZoomed = { zoomScale > 1.05f }
                             )
                     ) { pageIndex ->
                         Box(
@@ -794,7 +786,13 @@ fun PdfViewerScreen(
             currentTtsText = currentTtsText,
             ttsManager = ttsManager,
             onStartPlayback = { startAudiobook(state.currentPage) },
-            onRemoveDocument = onBackClick,
+            onRemoveDocument = {
+                coroutineScope.launch {
+                    app?.documentRepository?.removeFromRecents(document.uri)
+                    context.showMessage(resources.getString(R.string.removed_from_recents, document.displayName))
+                    onBackClick()
+                }
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 

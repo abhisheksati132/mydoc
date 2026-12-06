@@ -244,8 +244,10 @@ fun HomeScreen(
                                 onClearRecentSelection = { viewModel.clearRecentSelection() },
                                 onShareSelectedRecents = { items ->
                                     val uris = items.map { Uri.parse(it.uri) }
-                                    if (!shareUris(context, uris, resources.getString(R.string.home_share_label))) {
-                                        context.showMessage(resources.getString(R.string.home_share_failed))
+                                    scope.launch {
+                                        if (!shareUris(context, uris, resources.getString(R.string.home_share_label))) {
+                                            context.showMessage(resources.getString(R.string.home_share_failed))
+                                        }
                                     }
                                 },
                                 onRemoveSelectedRecents = { items ->
@@ -584,21 +586,23 @@ fun HomeScreen(
                         val res = appInst.documentRepository.registerOpenedDocument(uri)
                         res.onSuccess { doc ->
                             val toolSuffix = selectedTool?.defaultSuffix ?: "result"
-                            val inputName = inputUri?.let { u ->
-                                runCatching {
-                                    var n: String? = null
-                                    if (u.scheme == "content") {
-                                        context.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                                            if (cursor.moveToFirst()) {
-                                                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                                                if (idx != -1) n = cursor.getString(idx)
+                            val inputName = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                inputUri?.let { u ->
+                                    runCatching {
+                                        var n: String? = null
+                                        if (u.scheme == "content") {
+                                            context.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                                if (cursor.moveToFirst()) {
+                                                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                                    if (idx != -1) n = cursor.getString(idx)
+                                                }
                                             }
+                                        } else if (u.scheme == "file") {
+                                            n = File(u.path ?: "").name
                                         }
-                                    } else if (u.scheme == "file") {
-                                        n = File(u.path ?: "").name
-                                    }
-                                    n ?: u.lastPathSegment
-                                }.getOrNull()
+                                        n ?: u.lastPathSegment
+                                    }.getOrNull()
+                                }
                             }?.substringBeforeLast('.')
 
                             val friendlyName = if (!inputName.isNullOrBlank()) {
@@ -608,6 +612,10 @@ fun HomeScreen(
                             }
                             toolsViewModel.closeTool()
                             onDocumentClick(doc.copy(displayName = friendlyName))
+                        }.onFailure { err ->
+                            context.showMessage(
+                                com.abhisheksati.mydoc.util.UserMessages.readFailure("Tools", err).resolve(context)
+                            )
                         }
                     }
                 }

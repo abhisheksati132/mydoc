@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import java.io.File
 import com.abhisheksati.mydoc.designsystem.components.showMessage
 
@@ -83,16 +85,24 @@ fun StoragePermissionBanner(
 
 fun shareFiles(context: Context, files: List<File>) {
     if (files.isEmpty()) return
-    try {
-        val success = com.abhisheksati.mydoc.util.shareUris(
-            context,
-            files.map { Uri.fromFile(it) },
-            context.getString(R.string.share_via)
+    val shareScope = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycleScope
+        ?: kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
         )
-        if (!success) {
+    shareScope.launch {
+        try {
+            val success = com.abhisheksati.mydoc.util.shareUris(
+                context,
+                files.map { Uri.fromFile(it) },
+                context.getString(R.string.share_via)
+            )
+            if (!success) {
+                context.showMessage(context.getString(R.string.file_share_failed))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
             context.showMessage(context.getString(R.string.file_share_failed))
         }
-    } catch (e: Exception) {
-        context.showMessage(context.getString(R.string.file_share_failed))
     }
 }

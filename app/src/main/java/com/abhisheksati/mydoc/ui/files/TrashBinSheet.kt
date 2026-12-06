@@ -90,9 +90,22 @@ fun TrashBinSheet(
     val typography = LocalAppTypography.current
     val isOled = LocalIsOled.current
 
-    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var selectedIds by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.Saver(
+            save = { it.toLongArray() },
+            restore = { it.toSet() }
+        )
+    ) { mutableStateOf(setOf<Long>()) }
     var showEmptyConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(trashItems) {
+        val validIds = trashItems.mapTo(HashSet()) { it.id }
+        val pruned = selectedIds.filterTo(LinkedHashSet()) { it in validIds }
+        if (pruned.size != selectedIds.size) {
+            selectedIds = pruned
+        }
+    }
 
     val isSelectionMode = selectedIds.isNotEmpty()
     val selectedItems = trashItems.filter { it.id in selectedIds }
@@ -121,7 +134,13 @@ fun TrashBinSheet(
                     title = if (isSelectionMode) stringResource(R.string.trash_selected_count, selectedIds.size) else stringResource(R.string.menu_recycle_bin),
                     subtitle = if (isSelectionMode || trashItems.isEmpty()) null
                         else pluralStringResource(R.plurals.trash_meta_count, trashItems.size, trashItems.size),
-                    onBack = onClose,
+                    onBack = {
+                        if (isSelectionMode) {
+                            selectedIds = emptySet()
+                        } else {
+                            onClose()
+                        }
+                    },
                     isGlass = false,
                     containerColor = colors.background,
                     actions = {

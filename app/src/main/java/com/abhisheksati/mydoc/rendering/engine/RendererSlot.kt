@@ -15,29 +15,42 @@ class RendererSlot {
 
     /** Number of engines currently owned — one, or none. */
     val liveCount: Int
-        get() = if (held == null) 0 else 1
+        get() = synchronized(this) { if (held == null) 0 else 1 }
 
     /** The owned engine, if any. */
     val current: DocumentRenderer?
-        get() = held
+        get() = synchronized(this) { held }
+
+    /**
+     * Atomically replaces the owned engine with [next] and returns any previously held engine
+     * without closing it so callers can close native handles off the main thread.
+     */
+    fun swap(next: DocumentRenderer?): DocumentRenderer? = synchronized(this) {
+        val previous = held
+        if (previous === next) return@synchronized null
+        held = next
+        previous
+    }
 
     /**
      * Takes ownership of [next] and releases whatever was held. [next] is returned so callers can
      * keep using it; when it is null the slot ends up empty and the previous engine is closed.
      */
     fun replace(next: DocumentRenderer?): DocumentRenderer? {
-        val previous = held
-        if (previous === next) return next
-        held = next
-        previous?.closeQuietly()
+        swap(next)?.closeQuietly()
         return next
+    }
+
+    /** Atomically detaches and returns the owned engine without closing it. */
+    fun take(): DocumentRenderer? = synchronized(this) {
+        val previous = held
+        held = null
+        previous
     }
 
     /** Gives up and closes the owned engine. Safe to call more than once. */
     fun release() {
-        val previous = held
-        held = null
-        previous?.closeQuietly()
+        take()?.closeQuietly()
     }
 
     private fun DocumentRenderer.closeQuietly() {

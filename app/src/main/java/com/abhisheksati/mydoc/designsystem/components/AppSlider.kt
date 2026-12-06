@@ -13,6 +13,7 @@ import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -51,7 +52,9 @@ fun AppSlider(
     )
 
     val sliderState = remember(steps, valueRange) { SliderState(value, steps, valueRange) }
-    sliderState.value = value
+    LaunchedEffect(sliderState, value) {
+        sliderState.value = value
+    }
     Slider(
         state = sliderState,
         onValueChange = onValueChange,

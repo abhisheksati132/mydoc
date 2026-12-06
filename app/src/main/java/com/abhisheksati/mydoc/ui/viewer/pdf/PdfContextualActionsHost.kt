@@ -42,150 +42,144 @@ fun PdfContextualActionsHost(
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
 
-    PdfFloatingContextualBar(
-        pageNum = pageNum,
-        activeSelectionText = activeSelectionText,
-        readingMode = readingMode,
-        onCopy = {
-            coroutineScope.launch {
-                val text = activeSelectionText ?: viewModel.getPageText(pageNum)
-                if (!text.isNullOrBlank()) {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(resources.getString(R.string.ctx_clip_label), text))
-                    context.showMessage(
-                        if (activeSelectionText != null) resources.getString(R.string.ctx_copied)
-                        else resources.getString(R.string.ctx_page_copied, pageNum + 1)
-                    )
-                } else {
-                    context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_text))
-                }
-                onClose()
-            }
-        },
-        onShare = {
-            coroutineScope.launch {
-                val text = activeSelectionText ?: viewModel.getPageText(pageNum)
-                if (!text.isNullOrBlank()) {
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, text)
+    if (activeSelectionText != null) {
+        PdfFloatingContextualBar(
+            pageNum = pageNum,
+            activeSelectionText = activeSelectionText,
+            readingMode = readingMode,
+            onCopy = {
+                coroutineScope.launch {
+                    val text = viewModel.getPageText(pageNum) ?: activeSelectionText
+                    if (text.isNotBlank()) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText(resources.getString(R.string.ctx_clip_label), text))
+                        context.showMessage(resources.getString(R.string.ctx_copied))
+                    } else {
+                        context.showMessage(resources.getString(R.string.ctx_no_text))
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, resources.getString(R.string.ctx_share_text)))
-                } else {
-                    context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_text_share))
+                    onClose()
                 }
-                onClose()
-            }
-        },
-        onSearch = {
-            coroutineScope.launch {
-                val text = activeSelectionText ?: viewModel.getPageText(pageNum)
-                if (!text.isNullOrBlank()) {
-                    val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
-                        putExtra(SearchManager.QUERY, text.take(150))
+            },
+            onShare = {
+                coroutineScope.launch {
+                    val text = activeSelectionText
+                    if (text.isNotBlank()) {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, resources.getString(R.string.ctx_share_text)))
+                    } else {
+                        context.showMessage(resources.getString(R.string.ctx_no_text_share))
                     }
-                    try {
-                        context.startActivity(searchIntent)
-                    } catch (_: Exception) {
-                        context.showMessage(resources.getString(R.string.ctx_no_browser))
-                    }
-                } else {
-                    context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_text_search))
+                    onClose()
                 }
-                onClose()
-            }
-        },
-        onSpeak = {
-            // A bare page action starts the audiobook at this page (the controller handles
-            // scanned pages via OCR); a selection reads only the selected passage.
-            if (activeSelectionText != null) {
+            },
+            onSearch = {
+                coroutineScope.launch {
+                    val text = activeSelectionText
+                    if (text.isNotBlank()) {
+                        val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                            putExtra(SearchManager.QUERY, text.take(150))
+                        }
+                        try {
+                            context.startActivity(searchIntent)
+                        } catch (_: Exception) {
+                            context.showMessage(resources.getString(R.string.ctx_no_browser))
+                        }
+                    } else {
+                        context.showMessage(resources.getString(R.string.ctx_no_text_search))
+                    }
+                    onClose()
+                }
+            },
+            onSpeak = {
                 onStartTts(activeSelectionText)
                 ttsManager.startReading(activeSelectionText)
-            } else {
-                onStartAudiobook(pageNum)
-            }
-            onClose()
-        },
-        onHighlight = activeSelectionText?.let { text ->
-            { onSaveHighlight(pageNum, text); onClose() }
-        },
-        onClose = onClose
-    )
-
-    // Page Contextual Action Sheet (Copy, Read, Share, OCR)
-    PdfPageActionSheet(
-        isOpen = true,
-        pageNum = pageNum,
-        onDismiss = onClose,
-        onCopyPageText = {
-            coroutineScope.launch {
-                val text = viewModel.getPageText(pageNum)
-                if (!text.isNullOrBlank()) {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(resources.getString(R.string.ctx_page_label, pageNum + 1), text))
-                    context.showMessage(resources.getString(R.string.ctx_page_copied_long, pageNum + 1))
-                } else {
-                    context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_digital_text))
-                }
                 onClose()
-            }
-        },
-        onReadPageAloud = {
-            onStartAudiobook(pageNum)
-            onClose()
-        },
-        onSharePageText = {
-            coroutineScope.launch {
-                val text = viewModel.getPageText(pageNum)
-                if (!text.isNullOrBlank()) {
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, text)
-                    }
-                    context.startActivity(Intent.createChooser(shareIntent, resources.getString(R.string.ctx_share_page_text, pageNum + 1)))
-                } else {
-                    context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_text_on_page_share))
-                }
+            },
+            onHighlight = {
+                onSaveHighlight(pageNum, activeSelectionText)
                 onClose()
-            }
-        },
-        onExtractOcr = {
-            onClose()
-            viewModel.viewModelScope.launch {
-                val pageBmp = viewModel.renderPageBitmap(pageNum, 2.0f)
-                if (pageBmp != null) {
-                    val ocr = ocrEngine.recognizeText(pageBmp)
-                    if (ocr.isNotBlank()) {
-                        onOcrResult(ocr)
+            },
+            onClose = onClose
+        )
+    } else {
+        // Page Contextual Action Sheet (Copy, Read, Share, OCR) when no selection pill is active
+        PdfPageActionSheet(
+            isOpen = true,
+            pageNum = pageNum,
+            onDismiss = onClose,
+            onCopyPageText = {
+                coroutineScope.launch {
+                    val text = viewModel.getPageText(pageNum)
+                    if (!text.isNullOrBlank()) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText(resources.getString(R.string.ctx_page_label, pageNum + 1), text))
+                        context.showMessage(resources.getString(R.string.ctx_page_copied_long, pageNum + 1))
                     } else {
-                        context.showMessage(resources.getString(R.string.ctx_no_ocr_text))
+                        context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_digital_text))
                     }
+                    onClose()
                 }
-            }
-        },
-        onSavePageHighlight = {
-            onClose()
-            coroutineScope.launch {
-                val digital = viewModel.getPageText(pageNum)
-                val text = if (!digital.isNullOrBlank()) {
-                    digital
-                } else {
-                    // Pages without a text layer (scans, fonts without ToUnicode) still get a
-                    // highlight from what the offline OCR engine can read.
-                    withContext(Dispatchers.Default) {
-                        viewModel.renderPageBitmap(pageNum, 1.5f)?.let { bitmap ->
-                            runCatching { ocrEngine.recognizeText(bitmap) }.getOrNull()
+            },
+            onReadPageAloud = {
+                onStartAudiobook(pageNum)
+                onClose()
+            },
+            onSharePageText = {
+                coroutineScope.launch {
+                    val text = viewModel.getPageText(pageNum)
+                    if (!text.isNullOrBlank()) {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, resources.getString(R.string.ctx_share_page_text, pageNum + 1)))
+                    } else {
+                        context.showMessage(text.unreadableTextLayerMessage() ?: resources.getString(R.string.ctx_no_text_on_page_share))
+                    }
+                    onClose()
+                }
+            },
+            onExtractOcr = {
+                onClose()
+                viewModel.viewModelScope.launch {
+                    val pageBmp = viewModel.renderPageBitmap(pageNum, 2.0f)
+                    if (pageBmp != null) {
+                        val ocr = ocrEngine.recognizeText(pageBmp)
+                        if (ocr.isNotBlank()) {
+                            onOcrResult(ocr)
+                        } else {
+                            context.showMessage(resources.getString(R.string.ctx_no_ocr_text))
                         }
                     }
                 }
-                if (!text.isNullOrBlank()) {
-                    onSaveHighlight(pageNum, text)
-                } else {
-                    context.showMessage(resources.getString(R.string.ctx_no_digital_text))
+            },
+            onSavePageHighlight = {
+                onClose()
+                coroutineScope.launch {
+                    val digital = viewModel.getPageText(pageNum)
+                    val text = if (!digital.isNullOrBlank()) {
+                        digital
+                    } else {
+                        // Pages without a text layer (scans, fonts without ToUnicode) still get a
+                        // highlight from what the offline OCR engine can read.
+                        withContext(Dispatchers.Default) {
+                            viewModel.renderPageBitmap(pageNum, 1.5f)?.let { bitmap ->
+                                runCatching { ocrEngine.recognizeText(bitmap) }.getOrNull()
+                            }
+                        }
+                    }
+                    if (!text.isNullOrBlank()) {
+                        onSaveHighlight(pageNum, text)
+                    } else {
+                        context.showMessage(resources.getString(R.string.ctx_no_digital_text))
+                    }
                 }
             }
-        }
-    )
+        )
+    }
 }
 
 /**

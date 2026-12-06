@@ -2627,7 +2627,7 @@ class PptxParser {
         }
     }
 
-    private fun extractPicturesFromStream(bytes: ByteArray, output: MutableList<ByteArray>) {
+    internal fun extractPicturesFromStream(bytes: ByteArray, output: MutableList<ByteArray>) {
         var idx = 0
         val len = bytes.size
         val maxImageBytes = 5_000_000

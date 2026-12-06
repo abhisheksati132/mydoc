@@ -271,8 +271,10 @@ fun PhotoViewerScreen(
                                 },
                                 onClick = {
                                     isMoreMenuOpen = false
-                                    if (!openFile(context, currentItem.uri, currentItem.mimeType)) {
-                                        context.showMessage(resources.getString(R.string.photo_no_app_open))
+                                    coroutineScope.launch {
+                                        if (!openFile(context, currentItem.uri, currentItem.mimeType)) {
+                                            context.showMessage(resources.getString(R.string.photo_no_app_open))
+                                        }
                                     }
                                 }
                             )
@@ -283,19 +285,21 @@ fun PhotoViewerScreen(
                                 },
                                 onClick = {
                                     isMoreMenuOpen = false
-                                    val safeUri = currentItem.uri.toShareableUri(context)
-                                    if (safeUri == null) {
-                                        context.showMessage(resources.getString(R.string.photo_wallpaper_failed))
-                                    } else {
-                                        val setAsIntent = Intent(Intent.ACTION_ATTACH_DATA).apply {
-                                            setDataAndType(safeUri, currentItem.mimeType)
-                                            putExtra("mimeType", currentItem.mimeType)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        try {
-                                            context.startActivity(Intent.createChooser(setAsIntent, resources.getString(R.string.photo_set_as)))
-                                        } catch (_: Exception) {
+                                    coroutineScope.launch {
+                                        val safeUri = currentItem.uri.toShareableUri(context)
+                                        if (safeUri == null) {
                                             context.showMessage(resources.getString(R.string.photo_wallpaper_failed))
+                                        } else {
+                                            val setAsIntent = Intent(Intent.ACTION_ATTACH_DATA).apply {
+                                                setDataAndType(safeUri, currentItem.mimeType)
+                                                putExtra("mimeType", currentItem.mimeType)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            try {
+                                                context.startActivity(Intent.createChooser(setAsIntent, resources.getString(R.string.photo_set_as)))
+                                            } catch (_: Exception) {
+                                                context.showMessage(resources.getString(R.string.photo_wallpaper_failed))
+                                            }
                                         }
                                     }
                                 }
@@ -368,8 +372,10 @@ fun PhotoViewerScreen(
                             label = stringResource(R.string.photo_action_share),
                             tint = contentColor,
                             onClick = {
-                                if (!shareFile(context, currentItem.uri, currentItem.mimeType, resources.getString(R.string.photo_share_label))) {
-                                    context.showMessage(resources.getString(R.string.photo_no_share_app))
+                                coroutineScope.launch {
+                                    if (!shareFile(context, currentItem.uri, currentItem.mimeType, resources.getString(R.string.photo_share_label))) {
+                                        context.showMessage(resources.getString(R.string.photo_no_share_app))
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(1f)
